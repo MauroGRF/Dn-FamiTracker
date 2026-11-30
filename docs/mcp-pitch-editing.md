@@ -1,6 +1,6 @@
 # Native opt-in: change one existing pitch
 
-The native bridge now has a **read-only edit context** and a separate **single-cell pitch operation**. Writes are closed by default, even with a valid bridge token. This is the native T1 portion only: the Python probe, launcher and MCP adapter do **not yet expose these operations**. Do not send edits to the user's running tracker. Native build and human-authorized disposable-module acceptance are still required.
+The native bridge now has a **read-only edit context** and a separate **single-cell pitch operation**. Writes are closed by default, even with a valid bridge token. The launcher now provides the T2 startup opt-in; the T3 Python probe and MCP edit tools are **still pending**. The launcher flag alone does not establish that a tracker binary supports writes. Do not send edits to the user's running tracker. Native build and human-authorized disposable-module acceptance are still required.
 
 ## Safe workflow
 
@@ -23,7 +23,27 @@ There is no pitch insertion, deletion, batch, instrument, volume, effect or spec
 
 The flag is read once at native bridge startup, not per request, and is not saved in application settings. Authentication and write permission are independent. **Everyone holding this bridge credential gains write ability while native opt-in is enabled**; there is no per-client role, approval prompt or credential rotation. Loopback/token protection is not isolation from other processes under a compromised local account.
 
-This unit does not add launcher `--allow-write`, strip inherited launcher enablement, or expose MCP write tools. Those are subsequent dependent units. Until then, do not treat normal launcher behavior as a completed permission boundary. Never store the flag in private credential JSON or forward it into a client/model environment.
+### Launcher usage (T2)
+
+Normal launches remain read-only, even if the calling shell already exports `DNFT_BRIDGE_ALLOW_WRITE=1`:
+
+```sh
+./PROBAR-MCP.sh --tracker /path/to/bridge-enabled/Dn-FamiTracker.exe -- your-client
+```
+
+Only for a separately authorized disposable-module session, opt in explicitly:
+
+```sh
+./PROBAR-MCP.sh --tracker /path/to/write-capable/Dn-FamiTracker.exe --allow-write -- your-client
+```
+
+Omit `-- your-client` to open the usual interactive `$SHELL`. `--allow-write` is a boolean switch (not `--allow-write=1`) and must precede the client separator `--`. See `./PROBAR-MCP.sh --help`.
+
+The launcher removes inherited `DNFT_BRIDGE_ALLOW_WRITE` values from its shared environment. A separate tracker-only copy gets exact `1` only when `--allow-write` is present. Readiness probes, the real SDK/MCP self-check, and the selected client or interactive shell receive **no such variable**, with or without the switch. Port/token loading, validation and reuse are unchanged; permission is never written to private credential JSON or global settings.
+
+**This is not per-client authorization.** Clients still hold the shared bridge credential, so every holder can write while the native gate is enabled, despite not receiving the environment flag. Relaunch the tracker without opt-in to close that gate; changing a client's environment cannot revoke it in an already running tracker. The launcher never kills an existing editor. Close editors normally and preserve unsaved work.
+
+Older/read-only binaries may ignore the flag or lack the edit operations. Successful ping/status self-checks only establish read compatibility, **not write capability**; use the supported edit-context capability when T3 becomes available. The Python probe/MCP edit tools remain pending, and native build/undo/load acceptance remains unverified. These examples enable startup permission only; they do not perform a write.
 
 ## Wire contract, protocol 1
 
@@ -109,6 +129,8 @@ The new Action captures the document and exact pattern address plus complete bef
 - Structural target changes must not silently retarget an action. A small shared UI-thread liveness token counts agent-action lifetimes, including redo entries. Structural changes mark it stale only when agent actions exist. Before AddAction/pop/execute, the frame clears affected history; stale undo returns **before** the old modified-flag bookkeeping. History inspection/menu paths do not expose stale actions as available.
 - Destructors only decrement shared token state. They never call a destroyed document/frame. The frame retains the token across document destruction/replacement. No-agent structural history behavior remains unchanged. This lazy invalidation avoids unsafe callbacks or deleting an action while another action is executing.
 
+When stale agent history is cleared, an already modified active document preserves its dirty baseline (`SetExceededFlag(true)` before `ResetUndo`), so undoing a later action cannot mark retained changes as saved. `PopulateUniquePatterns` also renews identity after preparing its copy and before replacing/renumbering the track. Focused source tripwires cover these integration hooks; the real native edit → length change → edit → undo and repopulation-conflict sequences remain unexecuted.
+
 ### Bounded failure handling
 
 `History::PrepareCapacity` reserves both existing private stacks to their 64-entry maximum before ownership transfer or mutation. Either reserve can fail without changing logical entries, order or redo. Existing Push/Pop semantics and the Action virtual interface are unchanged. The successful reply and new action are allocated before mutation.
@@ -134,5 +156,18 @@ python3 -m unittest discover -s tests -p 'test_inspection_headers.py' -v
 Observed final delegated checks (all exit 0): pitch suite **18 tests**, transport **11**, musical inspection **6**, instrument inspection **5**, header macro smoke **1**; **41 tests total**. `git diff --check` was silent, and Python ElementTree parsed both project XML files. These are focused delegated checks, not the parent-owned integrated suite or baseline differential.
 
 Tests use OS-temporary fixture binaries only and clean them at teardown. Public TCP responses/status demonstrate rejection preservation, full-byte conflicts, no-op/redo retention, pitch preservation, navigation/fixed-address behavior, shared/unreferenced patterns, identity/structural controls, request/reply bounds and a caller closing without consuming a write reply after a separate public oracle confirms application. This last case demonstrates an abandoned result, not an injected native network failure. Busy/unloaded/identity-failure controls and document allocation counters are synthetic; they are **not native MFC proof**. Native GUID calls, deferred native Action integration, notification exceptions, real load/reorder/remove/channel lifecycle, audio responsiveness and SelectTrack behavior remain native acceptance obligations.
+
+### Launcher verification (T2)
+
+`tests/test_mcp_write_launcher.py` exercises public `./PROBAR-MCP.sh` with fake Wine, the production portable TCP bridge, real SDK stdio self-checks, and OS-temporary client/shell fixtures. Reports contain only flag presence/enablement, not raw credentials. It covers absent/inherited valid/inherited invalid defaults, explicit opt-in and override, clean probe/MCP/client/shell environments, caller-relative paths and literal argv, venv interpreter, unchanged config reuse, rejected/headless input, help, and an editor remaining alive after client exit.
+
+```sh
+artifacts/mcp-venv/bin/python -m unittest discover -s tests -p 'test_mcp_write_launcher.py' -v
+artifacts/mcp-venv/bin/python -m unittest discover -s tests -p 'test_mcp_launcher.py' -v
+bash -n PROBAR-MCP.sh
+git diff --check
+```
+
+Launcher RED evidence separately observed inherited `1` reaching the tracker on a normal launch and the CLI rejecting the not-yet-implemented explicit flag. Post-implementation fixture corrections replaced inherited output pipes with temporary files (so detached-editor liveness is observable at client exit), and used an immediate-exit Wine fixture for config reuse rather than rebinding a recently used TCP port. Neither correction changes production lifecycle or proves native write execution. This suite is permission/environment evidence, not native MFC or actual Wine acceptance.
 
 Parent-owned follow-up: baseline compatibility differential, independent static review, integrated suites, native Windows build and separately authorized disposable-module undo/load acceptance. No native build, Wine/live edit, user-module mutation, commit or publishing is claimed by this unit.

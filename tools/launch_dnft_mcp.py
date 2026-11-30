@@ -72,6 +72,10 @@ def main():
     parser.add_argument("--wine", default="wine", help="Wine executable (default: wine on PATH)")
     parser.add_argument("--startup-timeout", type=float, default=60,
                         help="seconds to wait for the tracker bridge, 1-300 (default: 60)")
+    parser.add_argument("--allow-write", action="store_true",
+                        help="opt in to native tracker writes at startup (read-only by default); "
+                             "all bridge credential holders can write while enabled; "
+                             "requires a write-capable tracker build")
     parser.add_argument("agent", nargs=argparse.REMAINDER,
                         help="optional command after --; default: interactive $SHELL")
     args = parser.parse_args()
@@ -99,11 +103,17 @@ def main():
     except ConfigError as error:
         print(str(error), file=sys.stderr)
         return 2
+    # Permission is startup-only and tracker-only, never inherited by probes,
+    # the MCP self-check, or the selected client/shell (nor saved in config).
+    env.pop("DNFT_BRIDGE_ALLOW_WRITE", None)
     env.update(WINEARCH="win64", WINEPREFIX=str(ROOT / "artifacts/local-agent-bridge/8e778b46/wine-prefix"))
+    tracker_env = env.copy()
+    if args.allow_write:
+        tracker_env["DNFT_BRIDGE_ALLOW_WRITE"] = "1"
     print("Starting tracker with private local configuration.", flush=True)
     try:
         # Detach its process group: Ctrl+C in the agent must not kill the editor.
-        process = subprocess.Popen([wine, str(tracker)], cwd=ROOT, env=env,
+        process = subprocess.Popen([wine, str(tracker)], cwd=ROOT, env=tracker_env,
                                    stdin=subprocess.DEVNULL, start_new_session=True)
     except OSError:
         print("Could not start the tracker with Wine.", file=sys.stderr)
