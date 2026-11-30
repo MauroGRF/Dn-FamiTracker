@@ -6,6 +6,8 @@
 #include <memory>
 #include <string>
 
+namespace LocalAgentInspection { struct Request; }
+
 // Single owner: all calls, including the snapshot callback, run on the UI thread.
 class AgentBridge {
 public:
@@ -13,7 +15,8 @@ public:
 	AgentBridge();
 	~AgentBridge();
 	StartResult StartFromEnvironment();
-	void Poll(const std::function<std::string()> &snapshot);
+	void Poll(const std::function<std::string()> &snapshot,
+		const std::function<std::string(const LocalAgentInspection::Request &)> &inspect = {});
 	void Stop();
 private:
 	struct State;

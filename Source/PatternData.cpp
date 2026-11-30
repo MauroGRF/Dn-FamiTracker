@@ -111,6 +111,15 @@ stChanNote *CPatternData::GetPatternData(unsigned int Channel, unsigned int Patt
 	return m_pPatternData[Channel][Pattern] + Row;
 }
 
+bool CPatternData::ReadPatternNote(unsigned int Channel, unsigned int Pattern, unsigned int Row, stChanNote *Note) const
+{
+	if (!Note || Channel >= MAX_CHANNELS || Pattern >= MAX_PATTERN || Row >= m_iPatternLength || Row >= MAX_PATTERN_LENGTH)
+		return false;
+	const auto *stored = GetPatternData(Channel, Pattern, Row);
+	*Note = stored ? *stored : stChanNote {};
+	return true;
+}
+
 void CPatternData::AllocatePattern(unsigned int Channel, unsigned int Pattern)
 {
 	// Allocate memory

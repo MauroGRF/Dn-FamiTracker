@@ -26,6 +26,7 @@
 #include "FamiTrackerView.h"
 #include "MainFrm.h"
 #include "LocalAgentBridge.h"
+#include "LocalAgentInspection.h"
 #include "ExportDialog.h"
 #include "CreateWaveDlg.h"
 #include "InstrumentEditDlg.h"
@@ -1786,11 +1787,12 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 {
 	CString text, str;
 	switch (nIDEvent) {
-		case LOCAL_AGENT_BRIDGE_TIMER:
-			LocalAgentBridge().Poll([this]() -> std::string {
+		case LOCAL_AGENT_BRIDGE_TIMER: {
+			auto snapshot = [this](const LocalAgentInspection::Request &request) -> std::string {
 				auto *doc = dynamic_cast<CFamiTrackerDoc *>(GetActiveDocument());
 				if (!doc)
-					return "{\"ok\":true,\"protocol\":1,\"loaded\":false}";
+					return request.kind == LocalAgentInspection::Kind::Status ?
+						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
 				if (!doc->LockDocument(0))
 					return "{\"ok\":false,\"error\":\"busy\"}";
 				struct Unlock {
@@ -1798,7 +1800,10 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 					~Unlock() { doc->UnlockDocument(); }
 				} unlock {doc};
 				if (!doc->IsFileLoaded())
-					return "{\"ok\":true,\"protocol\":1,\"loaded\":false}";
+					return request.kind == LocalAgentInspection::Kind::Status ?
+						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
+				if (request.kind != LocalAgentInspection::Kind::Status)
+					return LocalAgentInspection::Snapshot<stChanNote>(request, *doc);
 				int track = GetSelectedTrack();
 				if (track < 0 || static_cast<unsigned int>(track) >= doc->GetTrackCount())
 					return "{\"ok\":false,\"error\":\"busy\"}";
@@ -1811,8 +1816,10 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 					",\"speed\":" + std::to_string(doc->GetSongSpeed(track)) +
 					",\"pattern_length\":" + std::to_string(doc->GetPatternLength(track)) +
 					",\"frame_count\":" + std::to_string(doc->GetFrameCount(track)) + "}";
-			});
+			};
+			LocalAgentBridge().Poll([&snapshot] { return snapshot(LocalAgentInspection::Request {}); }, snapshot);
 			break;
+		}
 		// Welcome message
 		case TMR_WELCOME:
 			str.Format(_T("%i.%i.%i"), VERSION);		// // //

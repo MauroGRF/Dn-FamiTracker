@@ -60,6 +60,7 @@ public:
 	void ClearPattern(unsigned int Channel, unsigned int Pattern);
 
 	stChanNote *GetPatternData(unsigned int Channel, unsigned int Pattern, unsigned int Row);
+	bool ReadPatternNote(unsigned int Channel, unsigned int Pattern, unsigned int Row, stChanNote *Note) const;
 
 	CString GetTitle() const;
 	unsigned int GetPatternLength() const;

@@ -12,6 +12,7 @@
 #include <unistd.h>
 #endif
 #include "LocalAgentBridge.h"
+#include "LocalAgentInspection.h"
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -138,7 +139,8 @@ AgentBridge::StartResult AgentBridge::StartFromEnvironment()
 	return StartResult::Started;
 }
 
-void AgentBridge::Poll(const std::function<std::string()> &snapshot)
+void AgentBridge::Poll(const std::function<std::string()> &snapshot,
+	const std::function<std::string(const LocalAgentInspection::Request &)> &inspect)
 {
 	if (!state) return;
 	auto &s = *state;
@@ -175,14 +177,17 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot)
 				else {
 					auto command = s.input.substr(tab + 1, s.input.size() - tab - 2);
 					if (command == "ping") s.output = "{\"ok\":true,\"protocol\":1,\"reply\":\"pong\"}\n";
-					else if (command == "status") {
-						s.output = snapshot();
+					else {
+						LocalAgentInspection::Request request;
+						const char *error = command == "status" ? nullptr : LocalAgentInspection::Parse(command, request);
+						if (error) s.output = LocalAgentInspection::Error(error);
+						else if (command == "status") s.output = snapshot();
+						else s.output = inspect ? inspect(request) : LocalAgentInspection::Error("not_loaded");
 						if (s.output.empty() || s.output.size() >= MaxReply ||
 							s.output.find_first_of("\r\n") != std::string::npos)
 							s.output = "{\"ok\":false,\"error\":\"snapshot_failed\"}";
 						s.output += '\n';
 					}
-					else s.output = Error("unknown_command");
 				}
 			}
 		}

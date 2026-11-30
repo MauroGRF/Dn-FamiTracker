@@ -3615,6 +3615,14 @@ void CFamiTrackerDoc::SetNoteData(unsigned int Track, unsigned int Frame, unsign
 	SetModifiedFlag();
 }
 
+bool CFamiTrackerDoc::ReadPatternNote(unsigned int Track, unsigned int Pattern, unsigned int Channel, unsigned int Row, stChanNote *pData) const
+{
+	if (Track >= GetTrackCount() || Channel >= static_cast<unsigned int>(GetChannelCount()) ||
+		Channel >= MAX_CHANNELS || Pattern >= MAX_PATTERN || !pData)
+		return false;
+	return GetTrack(Track)->ReadPatternNote(Channel, Pattern, Row, pData);
+}
+
 void CFamiTrackerDoc::GetNoteData(unsigned int Track, unsigned int Frame, unsigned int Channel, unsigned int Row, stChanNote *pData) const
 {
 	ASSERT(Track < MAX_TRACKS);
