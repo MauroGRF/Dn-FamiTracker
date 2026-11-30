@@ -1,3 +1,6 @@
+# Private project bridge credentials
+/.dnft-private/
+
 # CMake configuration
 /cmake_user_begin.cmake
 /cmake_user_end.cmake
