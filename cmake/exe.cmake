@@ -291,6 +291,8 @@ add_executable(${exe}
         Source/ExportDialog.cpp
         Source/ExportDialog.h
         Source/Factory.h
+        Source/LocalAgentBridge.cpp
+        Source/LocalAgentBridge.h
         Source/FamiTracker.cpp
         Source/FamiTracker.h
         Source/FamiTrackerDoc.cpp

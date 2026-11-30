@@ -117,6 +117,9 @@ add_custom_command(
 
 target_compile_features(${exe} PRIVATE cxx_std_17)
 
+# Isolate Winsock headers from the MFC precompiled header.
+set_source_files_properties(Source/LocalAgentBridge.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+
 if(COMMAND target_precompile_headers)
     target_precompile_headers(${exe} PRIVATE
         "$<$<COMPILE_LANGUAGE:CXX>:Source/stdafx.cpp>"
@@ -133,7 +136,7 @@ target_link_libraries(${exe}
     $<IF:$<BOOL:STATIC_MSVCRT>,${static_msvcrt_libs},${dynamic_msvcrt_libs}>)
 
 target_link_libraries(${exe}
-    Dbghelp winmm comctl32 Avrt Version htmlhelp samplerate)
+    Dbghelp winmm comctl32 Avrt Version htmlhelp samplerate Ws2_32)
 
 # Dn-FamiTracker.rc includes res/Dn-FamiTracker.manifest.
 # To prevent manifest linking errors:

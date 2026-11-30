@@ -1,6 +1,6 @@
 /*
 ** Dn-FamiTracker - NES/Famicom sound tracker
-** Copyright (C) 2020-2025 D.P.C.M.
+** Copyright (C) 2020-2026 D.P.C.M.
 ** FamiTracker Copyright (C) 2005-2020 Jonathan Liss
 ** 0CC-FamiTracker Copyright (C) 2014-2018 HertzDevil
 **
@@ -28,6 +28,7 @@
 #include "FamiTrackerDoc.h"
 #include "FamiTrackerView.h"
 #include "MainFrm.h"
+#include "LocalAgentBridge.h"
 #include "AboutDlg.h"
 #include "TrackerChannel.h"
 #include "MIDI.h"
@@ -285,11 +286,21 @@ BOOL CFamiTrackerApp::InitInstance()
 	// Initialization is done
 	TRACE("App: InitInstance done\n");
 	m_bRunning = true;		// // //
+	auto bridgeResult = LocalAgentBridge().StartFromEnvironment();
+	if (bridgeResult == AgentBridge::StartResult::Started) {
+		if (!m_pMainWnd->SetTimer(LOCAL_AGENT_BRIDGE_TIMER, 50, nullptr)) {
+			LocalAgentBridge().Stop();
+			AfxMessageBox(_T("Local agent bridge could not start its UI timer; bridge disabled."), MB_OK | MB_ICONWARNING);
+		}
+	}
+	else if (bridgeResult != AgentBridge::StartResult::Disabled)
+		AfxMessageBox(_T("Local agent bridge could not start. Check DNFT_BRIDGE_PORT, DNFT_BRIDGE_TOKEN and port availability; bridge disabled."), MB_OK | MB_ICONWARNING);
 	return TRUE;
 }
 
 int CFamiTrackerApp::ExitInstance()
 {
+	LocalAgentBridge().Stop();
 	// Close program
 	// The document is already closed at this point (and detached from sound player)
 

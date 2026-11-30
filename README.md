@@ -62,6 +62,12 @@ For more details, view the [license](LICENSE.md).
 
 [Contributing and compiling](CONTRIBUTING.md)
 
+### Experimental local agent bridge
+
+A disabled-by-default, read-only loopback bridge provides `ping` and tracker status
+queries for future agent integrations. See [setup, protocol and Wine validation](docs/local-agent-bridge.md).
+This is not an MCP server; the modified Windows executable must be built first.
+
 ## Program lineage
 
 - nyanpasu64 0CC-FamiTracker (archived): <https://github.com/nyanpasu64/j0CC-FamiTracker/>

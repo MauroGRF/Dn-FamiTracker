@@ -25,6 +25,7 @@
 #include "FamiTrackerDoc.h"
 #include "FamiTrackerView.h"
 #include "MainFrm.h"
+#include "LocalAgentBridge.h"
 #include "ExportDialog.h"
 #include "CreateWaveDlg.h"
 #include "InstrumentEditDlg.h"
@@ -1785,6 +1786,33 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 {
 	CString text, str;
 	switch (nIDEvent) {
+		case LOCAL_AGENT_BRIDGE_TIMER:
+			LocalAgentBridge().Poll([this]() -> std::string {
+				auto *doc = dynamic_cast<CFamiTrackerDoc *>(GetActiveDocument());
+				if (!doc)
+					return "{\"ok\":true,\"protocol\":1,\"loaded\":false}";
+				if (!doc->LockDocument(0))
+					return "{\"ok\":false,\"error\":\"busy\"}";
+				struct Unlock {
+					CFamiTrackerDoc *doc;
+					~Unlock() { doc->UnlockDocument(); }
+				} unlock {doc};
+				if (!doc->IsFileLoaded())
+					return "{\"ok\":true,\"protocol\":1,\"loaded\":false}";
+				int track = GetSelectedTrack();
+				if (track < 0 || static_cast<unsigned int>(track) >= doc->GetTrackCount())
+					return "{\"ok\":false,\"error\":\"busy\"}";
+				return std::string("{\"ok\":true,\"protocol\":1,\"loaded\":true,\"modified\":") +
+					(doc->IsModified() ? "true" : "false") +
+					",\"selected_track\":" + std::to_string(track) +
+					",\"track_count\":" + std::to_string(doc->GetTrackCount()) +
+					",\"channel_count\":" + std::to_string(doc->GetChannelCount()) +
+					",\"tempo\":" + std::to_string(doc->GetSongTempo(track)) +
+					",\"speed\":" + std::to_string(doc->GetSongSpeed(track)) +
+					",\"pattern_length\":" + std::to_string(doc->GetPatternLength(track)) +
+					",\"frame_count\":" + std::to_string(doc->GetFrameCount(track)) + "}";
+			});
+			break;
 		// Welcome message
 		case TMR_WELCOME:
 			str.Format(_T("%i.%i.%i"), VERSION);		// // //
@@ -2588,6 +2616,8 @@ void CMainFrame::OnShowWindow(BOOL bShow, UINT nStatus)
 
 void CMainFrame::OnDestroy()
 {
+	KillTimer(LOCAL_AGENT_BRIDGE_TIMER);
+	LocalAgentBridge().Stop();
 	TRACE("FrameWnd: Destroying main frame window\n");
 
 	CSoundGen *pSoundGen = theApp.GetSoundGenerator();
