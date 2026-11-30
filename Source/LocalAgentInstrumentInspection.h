@@ -116,7 +116,7 @@ std::string InstrumentSnapshot(const Request &r, Provider &p)
 			",\"delay\":" + Number(p.ModDelay()) + ",\"count\":" + Number(count);
 	}
 	if (r.start >= count && !(r.kind == Kind::Macro && !count && !r.start)) return Error("out_of_range");
-	auto end = std::min(r.start + pageSize, count);
+	auto end = (std::min)(r.start + pageSize, count);
 	out += Page(r.start, end, count) + (r.kind == Kind::Dpcm ? ",\"keys\":[" : ",\"items\":[");
 	for (auto i = r.start; i < end; ++i) {
 		if (i != r.start) out += ',';

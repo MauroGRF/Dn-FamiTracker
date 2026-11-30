@@ -77,7 +77,7 @@ std::string Snapshot(const Request &r, const Doc &doc)
 		return Error("out_of_range");
 	std::string out = "{\"ok\":true,\"protocol\":1,\"track\":" + Number(r.track);
 	if (r.kind == Kind::Context) {
-		auto end = std::min(r.start + 4, channels);
+		auto end = (std::min)(r.start + 4, channels);
 		out += ",\"track_count\":" + Number(doc.GetTrackCount()) +
 			",\"channel_count\":" + Number(channels) + ",\"pattern_length\":" + Number(length) +
 			",\"frame_count\":" + Number(frames) + ",\"tempo\":" + Number(doc.GetSongTempo(r.track)) +
@@ -91,7 +91,7 @@ std::string Snapshot(const Request &r, const Doc &doc)
 		}
 	}
 	else if (r.kind == Kind::Order) {
-		auto end = std::min(r.start + 16, frames);
+		auto end = (std::min)(r.start + 16, frames);
 		out += ",\"channel\":" + Number(r.channel) + ",\"frame_count\":" + Number(frames) +
 			Page(r.start, end, frames) + ",\"patterns\":[";
 		for (auto f = r.start; f < end; ++f) {
@@ -100,7 +100,7 @@ std::string Snapshot(const Request &r, const Doc &doc)
 		}
 	}
 	else if (r.kind == Kind::Notes) {
-		auto end = std::min(r.start + 4, length);
+		auto end = (std::min)(r.start + 4, length);
 		out += ",\"channel\":" + Number(r.channel) + ",\"pattern\":" + Number(r.pattern) +
 			",\"pattern_length\":" + Number(length) + Page(r.start, end, length) + ",\"rows\":[";
 		for (auto row = r.start; row < end; ++row) {
