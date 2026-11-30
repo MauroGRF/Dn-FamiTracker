@@ -10,11 +10,11 @@ S4. User: "ok, tu ganas. y ahora como lo probamos?" Selected route: "Fork y GitH
 
 ## Tasks
 - T1 | S1-S3 | parent + read-only explorer | done | Lifecycle, UI snapshot and build constraints identified; recorded in this document.
-- T2 | S1-S3 | parent inline | done | C4996 correction: bounded Win32 env reads; 11/11 TCP/probe tests pass, exit 0; git diff --check passes; commit pending.
+- T2 | S1-S3 | parent inline | done | C4996 correction: bounded Win32 env reads; 11/11 TCP/probe tests pass, exit 0; git diff --check passes; implementation commit 84951cc75bfb7909f610781d2de5681a35e08c37.
 - T3 | S1-S4 | independent verifier + parent | pending | Independent suite 9/9 + 2 adversarial probes pass; C4996 correction resolved by limited static recheck. Actual host/Wine acceptance follows T5 Windows artifact.
 
-- T4 | S1-S4 | parent | in_progress | Host Git identity found through authorized queries; configure repository-local author and commit coherent bridge unit.
-- T5 | S4 | parent | pending | GitHub authenticated through authorized host config. Fork, feature-branch push and Windows Actions artifact follow T4. No upstream push or PR authorized.
+- T4 | S1-S4 | parent | done | Repository-local author configured from authorized host identity; implementation commit 84951cc75bfb7909f610781d2de5681a35e08c37.
+- T5 | S4 | parent | in_progress | GitHub authenticated; create/verify user fork, publish feature branch and obtain Windows Actions artifact. No upstream push or PR authorized.
 
 ## Log
 L1. Original request: "de este proyecto, quiero ver si es posible integrar uhn mcp o modulo de ventana que permita ejecutar procesos agenticos. es Dn Famitracker una herramienta para composicion chiptune que es opensource."
