@@ -5,7 +5,10 @@ ARRANQUE AUTOMÁTICO
 Con FamiTracker cerrado, desde una terminal de tu escritorio en la raíz del
 proyecto, ejecuta:
 
-./PROBAR-MCP.sh
+./PROBAR-MCP.sh --tracker artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe
+
+Esta versión incluye las consultas musicales. Sin --tracker, el lanzador conserva
+su ejecutable anterior, que solo responde ping/status.
 
 La primera ejecución crea .dnft-private/bridge.json con un puerto libre y un
 token aleatorio. Las siguientes reutilizan los mismos datos: no los sobrescriben
@@ -15,7 +18,7 @@ y queda excluido de Git. No compartas su contenido ni pegues el token en el chat
 El lanzador abre el tracker y comprueba ping/status mediante el MCP. Después
 abre una shell para iniciar tu Pi/Gentle Shell habitual. También puedes usar:
 
-./PROBAR-MCP.sh -- pi
+./PROBAR-MCP.sh --tracker artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe -- pi
 
 Ya no necesitas copiar ni exportar variables: .pi/mcp.json lee el archivo privado,
 sin interpolar DNFT_BRIDGE_PORT ni DNFT_BRIDGE_TOKEN. Puedes iniciar Pi desde otra
@@ -54,7 +57,9 @@ LIMITACIONES
 
 Las consultas musicales requieren recompilar el ejecutable nativo con el puente
 nuevo; actualizar Python no añade esas capacidades al ejecutable antiguo.
-La compilación nativa y la comprobación nueva con Wine siguen pendientes.
+La compilación Windows del commit 54d8c73e pasó sus nueve trabajos de CI.
+El artefacto x64 Release se descargó y su SHA-256 coincide con GitHub.
+La comprobación de las nuevas consultas con Wine sigue pendiente.
 Consulta patrones, notas/efectos e instrumentos (nombres completos, macros,
 mapas DPCM, registros VRC7, ondas FDS/N163 y modulación FDS). No edita ni
 reproduce/exporta audio. Los índices empiezan en cero; sigue next como siguiente

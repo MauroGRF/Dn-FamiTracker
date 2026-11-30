@@ -7,7 +7,7 @@ The Python adapter exposes eleven **read-only MCP tools over stdio**: ping/statu
 | `dnft_ping` | Checks the tracker bridge and returns `pong` |
 | `dnft_status` | Reads the current document's basic status |
 
-Ping/status take no arguments and retain their original responses. The inspection tools below require a **rebuilt native executable** containing the new queries; updating Python alone does not upgrade the existing tracker binary. Native Windows compilation and fresh Wine checks remain pending. Composition, editing, playback control, audio generation/export and an embedded chat panel are not included.
+Ping/status take no arguments and retain their original responses. The inspection tools below require a **rebuilt native executable** containing the new queries; updating Python alone does not upgrade the existing tracker binary. Windows CI for commit `54d8c73e` passed all nine jobs ([run 46494116430](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/46494116430)); fresh Wine checks of the new queries remain pending. Composition, editing, playback control, audio generation/export and an embedded chat panel are not included.
 
 ## Inspect music and instruments
 
@@ -52,6 +52,18 @@ artifacts/mcp-venv/bin/python tools/dnft_mcp.py --help
 Use an existing environment rather than recreating it if this installation has already been prepared. The official SDK is pinned to `mcp==2.3.0`; the adapter uses its `MCPServer` API. The project-local environment has been installed with Python 3.14; Wine and the tracker do not need this SDK.
 
 ## Start the tracker and connect your agent
+
+### Current musical-inspection build
+
+The verified x64 Release artifact has been extracted locally. Save your work and close the current tracker normally, then run from a desktop terminal at the repository root:
+
+```sh
+./PROBAR-MCP.sh --tracker artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe
+```
+
+This selects the new executable without replacing the old one or changing credentials. The launcher default (without `--tracker`) still selects the original ping/status-only build. Reload Pi's MCP tools with `/reload`, inspect `/mcp`, then request context, pattern rows and the instrument catalogue. The launcher's automatic self-check still tests only ping/status; it does not establish musical-query acceptance.
+
+### General connection workflow
 
 1. With the tracker closed, run `./PROBAR-MCP.sh` from a desktop terminal.
 2. The launcher creates `.dnft-private/bridge.json` once, then reuses its port and token. The directory is mode `0700`, the file `0600`, owned by your user and excluded from Git. No token is printed.
