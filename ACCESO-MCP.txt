@@ -59,7 +59,12 @@ Las consultas musicales requieren recompilar el ejecutable nativo con el puente
 nuevo; actualizar Python no añade esas capacidades al ejecutable antiguo.
 La compilación Windows del commit 54d8c73e pasó sus nueve trabajos de CI.
 El artefacto x64 Release se descargó y su SHA-256 coincide con GitHub.
-La comprobación de las nuevas consultas con Wine sigue pendiente.
+Las consultas reales desde Pi/MCP/Wine se comprobaron con 2A03, VRC6, FDS,
+N163 y mapas DPCM con asignaciones, además de notas, efectos, nombres y macros.
+Se omite la prueba manual VRC7/S5B por decisión del usuario, al no tener demos;
+sus herramientas y pruebas automatizadas se conservan. No se comprobó en vivo
+la conversión de nombres con caracteres especiales ni todos los invariantes
+de la interfaz, el historial de deshacer o los datos internos.
 Consulta patrones, notas/efectos e instrumentos (nombres completos, macros,
 mapas DPCM, registros VRC7, ondas FDS/N163 y modulación FDS). No edita ni
 reproduce/exporta audio. Los índices empiezan en cero; sigue next como siguiente

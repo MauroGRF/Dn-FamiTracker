@@ -7,7 +7,7 @@ The Python adapter exposes eleven **read-only MCP tools over stdio**: ping/statu
 | `dnft_ping` | Checks the tracker bridge and returns `pong` |
 | `dnft_status` | Reads the current document's basic status |
 
-Ping/status take no arguments and retain their original responses. The inspection tools below require a **rebuilt native executable** containing the new queries; updating Python alone does not upgrade the existing tracker binary. Windows CI for commit `54d8c73e` passed all nine jobs ([run 46494116430](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/46494116430)); fresh Wine checks of the new queries remain pending. Composition, editing, playback control, audio generation/export and an embedded chat panel are not included.
+Ping/status take no arguments and retain their original responses. The inspection tools below require a **rebuilt native executable** containing the new queries; updating Python alone does not upgrade the existing tracker binary. Windows CI for commit `54d8c73e` passed all nine jobs ([run 46494116430](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/46494116430)); actual Pi → MCP → Wine checks now cover 2A03, VRC6, FDS, N163, assigned DPCM maps, nonempty notes/effects/names/macros and pagination. Manual VRC7/S5B checks were omitted by user decision because demos were unavailable; their implementations and automated tests remain. Non-ASCII name conversion and comprehensive UI/undo invariants were not established by this live smoke. Composition, editing, playback control, audio generation/export and an embedded chat panel are not included.
 
 ## Inspect music and instruments
 
@@ -61,7 +61,7 @@ The verified x64 Release artifact has been extracted locally. Save your work and
 ./PROBAR-MCP.sh --tracker artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe
 ```
 
-This selects the new executable without replacing the old one or changing credentials. The launcher default (without `--tracker`) still selects the original ping/status-only build. Reload Pi's MCP tools with `/reload`, inspect `/mcp`, then request context, pattern rows and the instrument catalogue. The launcher's automatic self-check still tests only ping/status; it does not establish musical-query acceptance.
+This selects the new executable without replacing the old one or changing credentials. The launcher default (without `--tracker`) still selects the original ping/status-only build. Reload Pi's MCP tools with `/reload`, inspect `/mcp`, then request context, pattern rows and the instrument catalogue. The launcher's automatic self-check still tests only ping/status; it does not establish musical-query acceptance. The separate live checks recorded in `odd/tasks/musical-inspection-mcp.md` establish the bounded coverage described above.
 
 ### General connection workflow
 
