@@ -6,10 +6,11 @@
 #include <string>
 
 namespace LocalAgentInspection {
-enum class Kind { Status, Context, Order, Notes };
+enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation };
 struct Request {
 	Kind kind = Kind::Status;
 	unsigned int track = 0, channel = 0, pattern = 0, start = 0;
+	unsigned int slot = 0, selector = 0;
 };
 inline std::string Error(const char *code)
 {
@@ -24,6 +25,12 @@ inline const char *Parse(const std::string &text, Request &request)
 	if (verb == "context") { request.kind = Kind::Context; count = 2; }
 	else if (verb == "order") { request.kind = Kind::Order; count = 3; }
 	else if (verb == "notes") { request.kind = Kind::Notes; count = 4; }
+	else if (verb == "instruments") { request.kind = Kind::Instruments; count = 1; }
+	else if (verb == "macro") { request.kind = Kind::Macro; count = 3; }
+	else if (verb == "dpcm") { request.kind = Kind::Dpcm; count = 2; }
+	else if (verb == "patch") { request.kind = Kind::Patch; count = 1; }
+	else if (verb == "wave") { request.kind = Kind::Wave; count = 3; }
+	else if (verb == "modulation") { request.kind = Kind::Modulation; count = 2; }
 	else return "unknown_command";
 	unsigned int values[4] {};
 	for (unsigned int i = 0; i < count; ++i) {
@@ -39,6 +46,8 @@ inline const char *Parse(const std::string &text, Request &request)
 		}
 	}
 	if (space != std::string::npos) return "malformed";
+	request.slot = values[0];
+	request.selector = values[1];
 	request.track = values[0];
 	request.channel = values[1];
 	request.start = values[count - 1];

@@ -49,11 +49,17 @@ One request per TCP connection to `127.0.0.1:<port>`:
 <session-token>\tcontext <track> <channel-start>\n
 <session-token>\torder <track> <channel> <frame-start>\n
 <session-token>\tnotes <track> <channel> <pattern> <row-start>\n
+<session-token>\tinstruments <slot-start>\n
+<session-token>\tmacro <slot> <sequence-type> <item-start>\n
+<session-token>\tdpcm <slot> <key-start>\n
+<session-token>\tpatch <slot>\n
+<session-token>\twave <slot> <wave-index> <item-start>\n
+<session-token>\tmodulation <slot> <item-start>\n
 ```
 
 Here `\t` and `\n` denote an actual tab and LF. Requests are at most 256 bytes including LF. The bridge replies with one JSON line, at most 2048 bytes, then closes the connection. Only the first request is serviced; trailing data already received with that request is rejected. Do not pipeline requests.
 
-Errors use `{"ok":false,"error":"CODE"}`. Codes are `malformed`, `too_large`, `unauthorized`, `unknown_command`, `busy`, `snapshot_failed`, `not_loaded`, and `out_of_range`. `not_loaded` applies to musical queries without a loaded module. `out_of_range` means an index is outside the current track/channel/frame/row counts or pattern range 0–255; no note/order/channel payload is read. `malformed` includes invalid musical-command arity or numeric syntax. `busy` means the UI could not acquire the document immediately or has no valid track selection; retry later. An incomplete/idle connection is closed without a reply after two seconds, evaluated when the UI next services the timer. A busy or modal UI can delay responses; clients must also impose their own timeout (the probe uses three seconds).
+Errors use `{"ok":false,"error":"CODE"}`. Codes are `malformed`, `too_large`, `unauthorized`, `unknown_command`, `busy`, `snapshot_failed`, `not_loaded`, `out_of_range`, `missing_instrument`, and `inapplicable`. `not_loaded` applies to musical queries without a loaded module. `out_of_range` means an index is outside the current track/channel/frame/row counts or pattern range 0–255; no note/order/channel payload is read. `malformed` includes invalid musical-command arity or numeric syntax. `busy` means the UI could not acquire the document immediately or has no valid track selection; retry later. An incomplete/idle connection is closed without a reply after two seconds, evaluated when the UI next services the timer. A busy or modal UI can delay responses; clients must also impose their own timeout (the probe uses three seconds).
 
 ### Musical command reference (native only)
 
@@ -81,7 +87,31 @@ For example, `order 0 1 0` may return:
 {"ok":true,"protocol":1,"track":0,"channel":1,"frame_count":1,"start":0,"next":null,"patterns":[0]}
 ```
 
-The Python probe and MCP adapter do not yet accept these new native commands. Instrument inspection is a subsequent unit; song names/comments/paths stay excluded.
+### Instrument command reference (native only)
+
+Instrument commands do not take a track or change selection. All use the same strict decimal syntax and authentication as musical commands above. Slots are 0–63; sparse occupancy is scanned across the whole slot array, not just the instrument count. Numeric types are 1=2A03, 2=VRC6, 3=VRC7, 4=FDS, 5=N163, 6=S5B.
+
+| Command example | Fixed maximum page | Applicable types |
+|---|---|---|
+| `instruments 0` | 1 occupied slot, complete name | All six |
+| `macro 0 0 0` | 16 signed items | All except VRC7 |
+| `dpcm 0 0` | 8 keys | 2A03 |
+| `patch 7` | 8 registers, no pagination | VRC7 |
+| `wave 11 0 0` | 16 samples of one wave | FDS, N163 |
+| `modulation 11 0` | 16 modulation entries | FDS |
+
+All successful responses contain `ok:true` and `protocol:1`. Except the catalogue, they contain `slot` and numeric `type`. Paginated responses contain `start` and integer/null `next`; starts need not be aligned. Follow `next` as the next start argument, retaining all other arguments. Different requests are different snapshots: edits between pages can change data.
+
+- **Catalogue:** `instruments:[{slot,type,name}]`. Scans from `slot-start` to the first occupied slot and returns it without truncation. `next` is the following slot or null after slot 63; a final empty page is possible when the remaining slots are empty. Names are the native ANSI bytes decoded using Windows `CP_ACP`, matching the editor's CString conversion, then JSON-escaped into ASCII (including UTF-16 surrogate pairs). Maximum native name length is 127 bytes. Invalid encoding/unterminated names fail with `snapshot_failed`, not silent truncation. A complete maximally escaped name is bounded to 762 bytes plus envelope, well below the 2048-byte reply limit.
+- **Macro:** `sequence_type`, `enabled` (boolean), `index` (shared sequence index, or null for instrument-local FDS), `present` (whether storage exists), `count`, `loop`, `release`, `setting`, `items:[signed integer,...]`. Sequence types: 0=volume, 1=arpeggio, 2=pitch, 3=high pitch, 4=duty/noise/wave; FDS supports only 0–2 and reports native enabled state (always true). Disabled macros still expose their referenced sequence, including shared data. Missing storage reports `present:false,count:0,setting:0,loop:4294967295,release:4294967295`, without creating a sequence. Empty sequences accept **only start 0**, with empty items and null next. Existing empty storage remains distinguishable via `present:true`; settings/loop/release remain raw. Native unset loop/release is unsigned 4294967295; do not reinterpret it as an item index. Maximum count is 252.
+- **DPCM:** `count:96`, `keys:[{key,sample_index,sample_slot,pitch,loop,loop_offset,delta}]`. Key 0 is octave 0/C; key 95 is octave 7/B (key = octave × 12 + note). `sample_index` is the raw native assignment byte: 0 means unassigned, 1–64 reference slots 0–63. `sample_slot` is null for 0, otherwise exactly `sample_index-1`, not evidence the referenced sample is loaded. Pitch is the complete stored byte including loop flags; `loop` is the native boolean. Loop offset and delta are raw unsigned bytes, including delta 255 (unset). No sample names, audio bytes, sample export or playback are accessed.
+- **Patch:** `patch` is the VRC7 patch number and `registers` are all eight stored custom register bytes, even when a preset patch is selected. These are not synthesized preset registers or audio.
+- **Wave:** `wave`, `wave_size`, `wave_count`, `items:[integer,...]`. FDS has one 64-entry waveform, wave index 0. N163 adds `wave_position`; its actual size (up to 240) and count (up to 64) determine bounds, never FDS constants. Each page stays within a single wave.
+- **Modulation:** `enabled`, `speed`, `depth`, `delay`, `count:32`, `items:[integer,...]` expose the FDS settings and raw modulation table.
+
+Invalid slots/sequence types/wave indices/page starts return `out_of_range`; empty slots return `missing_instrument`; a valid instrument of an unsupported command type returns `inapplicable`. Validation occurs before item/table/name payload reads. `busy` also covers failure to immediately acquire the internal instrument critical section (using the Windows try primitive, not MFC's timeout-ignoring critical-section Lock). Sequence collection reads explicitly use existing const overloads, which never allocate missing sequence storage. No editing/export getter semantics changed.
+
+The Python probe and MCP adapter do not yet accept these new native commands. Song names/comments/paths stay excluded; only instrument names are authorized.
 
 ## Safety and implementation
 
@@ -98,9 +128,10 @@ The transport is isolated from MFC and can be tested on Linux using the same pro
 ```sh
 python3 -m unittest discover -s tests -p 'test_local_agent_bridge.py' -v
 python3 -m unittest discover -s tests -p 'test_musical_inspection.py' -v
+python3 -m unittest discover -s tests -p 'test_instrument_inspection.py' -v
 ```
 
-Requires Python 3 and `g++` with C++17. Tests build a temporary host and exercise the public TCP protocol and Python probe. Musical tests use a synthetic document with production parsing, bounds checking and JSON serialization, including rejection read counters and maximum-byte note values. Synthetic allocation counters are not proof of the real MFC storage path: that path requires native validation. These tests do **not** prove MFC compilation, actual document snapshots, audio behavior, or Winsock/Wine compatibility. The helper is header-only; no new compilation unit/project wiring is needed.
+Requires Python 3 and `g++` with C++17. Tests build a temporary host and exercise the public TCP protocol and Python probe. Musical tests use a synthetic document with production parsing, bounds checking and JSON serialization, including rejection read counters and maximum-byte note values. Instrument tests likewise use a synthetic provider, covering sparse/highest slots, all six types, escaped/non-ASCII names, sequence metadata and empty/disabled/shared references, DPCM endpoints, VRC7 registers, FDS tables, N163 non-FDS sizes, final pages, errors and the JSON byte limit. Rejection counters count item/name payload reads, not bounds metadata. Synthetic allocation counters are not proof of the real MFC storage path or native encoding/locking: those paths require native validation. These tests do **not** prove MFC compilation, actual document snapshots, audio behavior, or Winsock/Wine compatibility. The helper is header-only; no new compilation unit/project wiring is needed.
 
 Before treating the host integration as verified, build the modified Windows executable and check: normal launch with no bridge variables; invalid configuration; ping/status while editing, opening and closing modules; editor responsiveness with an incomplete request; and normal application exit with a pending connection. Compare status fields with the visible editor and confirm that modified state/undo history are unchanged. Existing CLI export must still work with bridge variables set and must not create a listener.
 

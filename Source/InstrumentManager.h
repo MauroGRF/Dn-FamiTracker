@@ -47,6 +47,8 @@ public:
 	void ClearAll();
 
 	std::shared_ptr<CInstrument> GetInstrument(unsigned int Index) const;
+	// Inspection only: bounded index, no wait, no creation or mutable reference.
+	bool TryReadInstrument(unsigned int Index, std::shared_ptr<const CInstrument> &Out) const;
 	bool InsertInstrument(unsigned int Index, CInstrument *pInst);
 	bool InsertInstrument(unsigned int Index, std::shared_ptr<CInstrument> pInst);
 	bool RemoveInstrument(unsigned int Index);

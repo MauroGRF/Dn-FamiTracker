@@ -61,6 +61,20 @@ std::shared_ptr<CInstrument> CInstrumentManager::GetInstrument(unsigned int Inde
 	return ptr;
 }
 
+bool CInstrumentManager::TryReadInstrument(unsigned int Index, std::shared_ptr<const CInstrument> &Out) const
+{
+	if (Index >= m_pInstruments.size()) return false;
+	// CCriticalSection::Lock(timeout) ignores the timeout in MFC. Use the
+	// actual try primitive rather than adding a blocking UI-timer acquisition.
+	if (!::TryEnterCriticalSection(&m_InstrumentLock.m_sect)) return false;
+	struct Unlock {
+		CRITICAL_SECTION *section;
+		~Unlock() { ::LeaveCriticalSection(section); }
+	} unlock {&m_InstrumentLock.m_sect};
+	Out = m_pInstruments[Index];
+	return true;
+}
+
 std::shared_ptr<CInstrument> CInstrumentManager::CreateNew(inst_type_t InstType)
 {
 	return std::shared_ptr<CInstrument>(CInstrumentFactory::CreateNew(InstType));

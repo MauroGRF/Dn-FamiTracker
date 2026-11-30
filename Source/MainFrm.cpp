@@ -27,6 +27,7 @@
 #include "MainFrm.h"
 #include "LocalAgentBridge.h"
 #include "LocalAgentInspection.h"
+#include "LocalAgentInstrumentInspection.h"
 #include "ExportDialog.h"
 #include "CreateWaveDlg.h"
 #include "InstrumentEditDlg.h"
@@ -1802,6 +1803,10 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				if (!doc->IsFileLoaded())
 					return request.kind == LocalAgentInspection::Kind::Status ?
 						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
+				if (LocalAgentInspection::IsInstrumentRequest(request.kind)) {
+					LocalAgentInspection::NativeInstrumentProvider provider(*doc->GetInstrumentManager());
+					return LocalAgentInspection::InstrumentSnapshot(request, provider);
+				}
 				if (request.kind != LocalAgentInspection::Kind::Status)
 					return LocalAgentInspection::Snapshot<stChanNote>(request, *doc);
 				int track = GetSelectedTrack();
