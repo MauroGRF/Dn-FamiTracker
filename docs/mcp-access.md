@@ -1,0 +1,69 @@
+# Connect an MCP agent to Dn-FamiTracker
+
+The Python adapter exposes two **read-only MCP tools over stdio**. It connects to the existing authenticated tracker bridge on `127.0.0.1`. It does not start Wine, open a network listener, edit a song, or execute commands supplied by the agent.
+
+| Tool | Result |
+|---|---|
+| `dnft_ping` | Checks the tracker bridge and returns `pong` |
+| `dnft_status` | Reads the current document's basic status |
+
+Neither tool takes arguments. Notes, instruments, composition, playback control and an embedded chat panel are not included.
+
+## Prepare the adapter
+
+From the repository root, with Python 3.10+:
+
+```sh
+python3 -m venv artifacts/mcp-venv
+artifacts/mcp-venv/bin/python -m pip install -r tools/requirements-mcp.txt
+artifacts/mcp-venv/bin/python tools/dnft_mcp.py --help
+```
+
+Use an existing environment rather than recreating it if this installation has already been prepared. The official SDK is pinned to `mcp==2.3.0`; the adapter uses its `MCPServer` API. The project-local environment has been installed with Python 3.14; Wine and the tracker do not need this SDK.
+
+## Start the tracker and connect your agent
+
+1. Start the bridge-enabled Windows executable under Wine, as described in [the bridge guide](local-agent-bridge.md).
+2. Keep `DNFT_BRIDGE_PORT` and `DNFT_BRIDGE_TOKEN` available in the terminal environment. The token must be the same one used to start the tracker. Do not put it in a prompt, a tool argument, a command-line argument, or a committed configuration file.
+3. Configure your MCP client to launch the adapter using the virtualenv interpreter and to pass those two environment variables to its server subprocess.
+
+For clients using an `mcpServers` configuration, this is the process definition (replace both absolute paths):
+
+```json
+{
+  "mcpServers": {
+    "dn-famitracker": {
+      "command": "/absolute/path/to/Dn-FamiTracker/artifacts/mcp-venv/bin/python",
+      "args": ["/absolute/path/to/Dn-FamiTracker/tools/dnft_mcp.py"]
+    }
+  }
+}
+```
+
+**Environment forwarding is client-specific.** Some clients inherit the launching terminal's environment; others deliberately filter it and need explicit secure environment configuration. The JSON above does not inject the two variables by itself. Use your client's environment/secret mechanism; do not assume `${env:...}` interpolation is supported universally. No user-level MCP client configuration is changed by this project.
+
+Once connected, ask the agent to call `dnft_ping`, then `dnft_status`. Example request: “Read the configuration of the module currently open in Dn-FamiTracker.” The status exposes loaded/modified state, zero-based selected track, track/channel counts, raw tempo/speed, pattern length and frame count. It does not expose song paths or titles.
+
+Running `tools/dnft_mcp.py` by itself normally waits silently for an MCP client's JSON-RPC input on stdin; it is not an interactive chat command. Diagnostics use stderr, while stdout is reserved for the MCP protocol.
+
+## Failure behavior and safety
+
+- The server can initialize and list its tools even when the tracker is closed. Each tool call makes a fresh query; after opening the tracker a later call can succeed without restarting MCP.
+- Missing/invalid environment, rejected credentials, unavailable bridge, busy document and malformed replies return MCP tool errors (`isError: true`). Inspect that flag before using returned data.
+- Only a fixed local probe executable and one of the two fixed commands are invoked; no shell is used. The probe's existing loopback restriction, three-second socket timeout and reply-size limit still apply. The adapter also bounds the child process runtime.
+- Raw probe diagnostics and unknown bridge data are not forwarded to the model. Successful replies contain only expected typed scalar fields, and errors are fixed messages without credentials.
+- Read-only annotations describe tool behavior; they are not a replacement for the implementation's fixed command allowlist.
+- No additional port is opened. This adapter is not an HTTP/SSE MCP service, a proxy for remote hosts, or an arbitrary tracker-command endpoint.
+
+## Checks
+
+Using the prepared virtualenv:
+
+```sh
+artifacts/mcp-venv/bin/python -m unittest discover -s tests -p 'test_dnft_mcp.py' -v
+artifacts/mcp-venv/bin/python -m unittest discover -s tests -v
+```
+
+The MCP tests use the official SDK client over real stdio and the production bridge transport compiled into the portable C++ test host; they require `g++` with C++17. Its status snapshot is synthetic (`loaded:false`), not a live song. Additional local reply fixtures cover loaded-module field filtering and malformed data; these are not live tracker snapshots. Existing probe tests remain independent of the SDK; system Python skips MCP tests if the optional dependency is absent. Use the virtualenv for full verification and check the test summary for skipped cases.
+
+A successful automated MCP test does not prove that a particular IDE/agent has been configured or queried the actual Wine editor. The native bridge's basic Wine functionality was separately confirmed by the user. Connecting your chosen client to the live editor is the final integration step.

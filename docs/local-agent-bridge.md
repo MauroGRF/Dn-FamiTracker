@@ -1,6 +1,6 @@
 # Query the running tracker through a local bridge
 
-The experimental bridge exposes **read-only `ping` and `status` queries** on IPv4 loopback. It is disabled by default. A Linux process can query a rebuilt Windows tracker running under Wine; that cross-platform path still needs end-to-end validation. This is the communication layer, **not an MCP server or an agent runtime**.
+The experimental bridge exposes **read-only `ping` and `status` queries** on IPv4 loopback. It is disabled by default. Basic Linux-to-Wine queries, normal editor use, audio and exit have been confirmed in the user's environment. This is the communication layer, **not an MCP server or an agent runtime**; a separate [MCP stdio adapter](mcp-access.md) exposes its two read-only operations.
 
 ## Quick path: Linux and Wine
 
@@ -72,4 +72,4 @@ Requires Python 3 and `g++` with C++17. Tests build a temporary host and exercis
 
 Before treating the host integration as verified, build the modified Windows executable and check: normal launch with no bridge variables; invalid configuration; ping/status while editing, opening and closing modules; editor responsiveness with an incomplete request; and normal application exit with a pending connection. Compare status fields with the visible editor and confirm that modified state/undo history are unchanged. Existing CLI export must still work with bridge variables set and must not create a listener.
 
-Next: validate the rebuilt host under Wine, then wrap this protocol in an MCP adapter. Editing patterns, creating instruments, and an embedded prompt panel are outside this first bridge.
+Next: connect your chosen agent through the [read-only MCP adapter](mcp-access.md). Editing patterns, creating instruments, and an embedded prompt panel remain outside this bridge.

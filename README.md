@@ -66,7 +66,9 @@ For more details, view the [license](LICENSE.md).
 
 A disabled-by-default, read-only loopback bridge provides `ping` and tracker status
 queries for future agent integrations. See [setup, protocol and Wine validation](docs/local-agent-bridge.md).
-This is not an MCP server; the modified Windows executable must be built first.
+The native bridge is not an MCP server; the modified Windows executable must be built first.
+A separate [read-only MCP stdio adapter](docs/mcp-access.md) exposes connection and
+status tools to local agents without another listening port.
 
 ## Program lineage
 
