@@ -1,0 +1,74 @@
+ACCESO MCP A DN-FAMITRACKER DESDE PI / GENTLE SHELL
+
+Archivos preparados:
+- Servidor: tools/dnft_mcp.py
+- Configuración del proyecto: .pi/mcp.json
+- Documentación: docs/mcp-access.md
+- Python del servidor: artifacts/mcp-venv/bin/python
+
+No se guardó el token en la configuración. .pi/mcp.json contiene referencias
+${DNFT_BRIDGE_PORT} y ${DNFT_BRIDGE_TOKEN}, no sus valores.
+
+1. USA LA TERMINAL DEL TRACKER
+
+Usa la misma terminal donde exportaste DNFT_BRIDGE_PORT y DNFT_BRIDGE_TOKEN
+para abrir Dn-FamiTracker. Mantén el programa abierto con su puente activo.
+Si necesitas volver a abrirlo, sigue PRUEBA-WINE.txt primero.
+
+Desde esa terminal:
+
+cd /home/mauro/Escritorio/_projects/grfdevs/Dn-FamiTracker
+
+Comprueba las variables sin mostrar el token:
+
+test -n "$DNFT_BRIDGE_PORT" && test -n "$DNFT_BRIDGE_TOKEN" && echo "Variables disponibles"
+
+Si no aparece "Variables disponibles", no arranques el cliente todavía:
+prepara el tracker y sus variables siguiendo PRUEBA-WINE.txt.
+
+2. INICIA PI / GENTLE SHELL DESDE ESA MISMA TERMINAL
+
+Usa tu comando habitual para iniciar Pi/Gentle Shell desde la raíz del proyecto.
+Si normalmente lo inicias directamente con Pi, el comando es:
+
+pi
+
+Pi debe heredar las variables al arrancar. Una sesión que ya estaba abierta
+antes de exportarlas no las recibe por ejecutar /reload. Tampoco una terminal
+nueva hereda automáticamente las variables exportadas en otra ventana.
+
+Si aparece una solicitud de confianza del proyecto, revisa .pi/mcp.json y
+responde tú en la interfaz. No se modificó ni preaprobó la confianza.
+
+3. COMPRUEBA LA CONEXIÓN EN PI
+
+Dentro de Pi:
+
+/mcp
+
+Debe aparecer el servidor dn-famitracker con dos herramientas:
+- dnft_ping
+- dnft_status
+
+Si la sesión ya arrancó con las variables correctas pero cambió la configuración,
+puedes recargarla con:
+
+/reload
+
+Después pide al agente:
+
+Usa el MCP de Dn-FamiTracker para comprobar la conexión y consultar el estado del módulo abierto.
+
+Las herramientas se exponen mediante codemode, no como comandos de chat.
+El agente puede descubrirlas como mcp__dn_famitracker__dnft_ping y
+mcp__dn_famitracker__dnft_status.
+
+LIMITACIONES
+
+Este acceso solo consulta conexión y estado. No edita notas ni instrumentos.
+El adaptador no abre otro puerto ni ejecuta órdenes elegidas por el agente.
+No se modificó tu configuración global ni se guardó ninguna credencial.
+La conexión de un cliente Pi al editor real aún debe confirmarse en tu escritorio.
+Las 19 pruebas del adaptador y puente pasaron aquí; la ejecución del verificador
+independiente no pudo prepararse por una limitación con submódulos del entorno.
+No compartas el token ni lo pegues en el chat.

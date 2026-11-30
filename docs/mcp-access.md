@@ -46,6 +46,14 @@ Once connected, ask the agent to call `dnft_ping`, then `dnft_status`. Example r
 
 Running `tools/dnft_mcp.py` by itself normally waits silently for an MCP client's JSON-RPC input on stdin; it is not an interactive chat command. Diagnostics use stderr, while stdout is reserved for the MCP protocol.
 
+## Pi / Gentle Shell project setup
+
+This project includes `.pi/mcp.json` for Pi's built-in MCP support. It uses the local virtualenv, `codemode` exposure and `${DNFT_BRIDGE_PORT}` / `${DNFT_BRIDGE_TOKEN}` environment references, not credential values. Start Pi from the **repository root** so the relative command/argument paths resolve correctly.
+
+Launch Pi/Gentle Shell from the terminal that has the tracker session's variables. A running Pi process cannot inherit variables exported later in another terminal; `/reload` reloads files, not that other terminal's environment. Review and answer any native project-trust prompt yourself. Inside the correctly initialized session, use `/mcp` to inspect `dn-famitracker`; `/reload` applies subsequent configuration changes.
+
+Plain-text desktop instructions are also available in [ACCESO-MCP.txt](../ACCESO-MCP.txt). Project registration does not prove an active connection to your live editor; the client must be started with the right environment first.
+
 ## Failure behavior and safety
 
 - The server can initialize and list its tools even when the tracker is closed. Each tool call makes a fresh query; after opening the tracker a later call can succeed without restarting MCP.
