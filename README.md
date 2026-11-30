@@ -68,7 +68,8 @@ A disabled-by-default, read-only loopback bridge provides `ping` and tracker sta
 queries for future agent integrations. See [setup, protocol and Wine validation](docs/local-agent-bridge.md).
 The native bridge is not an MCP server; the modified Windows executable must be built first.
 A separate [read-only MCP stdio adapter](docs/mcp-access.md) exposes connection and
-status tools to local agents without another listening port.
+status tools to local agents without another listening port. Desktop users can
+start a shared tracker/client session with `./PROBAR-MCP.sh`; see the adapter guide.
 
 ## Program lineage
 

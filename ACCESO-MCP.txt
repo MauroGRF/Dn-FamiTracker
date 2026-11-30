@@ -1,5 +1,31 @@
 ACCESO MCP A DN-FAMITRACKER DESDE PI / GENTLE SHELL
 
+ARRANQUE AUTOMÁTICO (RECOMENDADO)
+
+Si ya cerraste FamiTracker, está bien: el lanzador lo abre de nuevo.
+Desde una terminal de tu escritorio, en la raíz del proyecto, ejecuta:
+
+./PROBAR-MCP.sh
+
+El lanzador elige un puerto libre, genera un token nuevo solo en memoria,
+abre el tracker, comprueba ping/status a través del MCP y deja una shell
+preparada con esas mismas variables. Desde esa shell inicia Pi/Gentle Shell
+con tu comando habitual. Si lo inicias mediante pi, puedes usar directamente:
+
+./PROBAR-MCP.sh -- pi
+
+No es necesario copiar ni exportar variables a mano. No se guarda el token.
+La terminal original no cambia de entorno: usa la shell que abre el lanzador.
+Cuando salgas de esa shell o del agente, el tracker seguirá abierto; ciérralo
+normalmente para no perder cambios. El script no mata instancias existentes.
+Si se agota el tiempo o falla el arranque, revisa/cierra esa instancia antes
+de volver a ejecutar el lanzador. Para opciones: ./PROBAR-MCP.sh --help
+
+No ejecuta /reload ni preaprueba la confianza del proyecto. La sesión actual
+de Pi no adquiere las variables nuevas: usa la que arranques desde el lanzador.
+
+ALTERNATIVA MANUAL
+
 Archivos preparados:
 - Servidor: tools/dnft_mcp.py
 - Configuración del proyecto: .pi/mcp.json
@@ -69,6 +95,8 @@ Este acceso solo consulta conexión y estado. No edita notas ni instrumentos.
 El adaptador no abre otro puerto ni ejecuta órdenes elegidas por el agente.
 No se modificó tu configuración global ni se guardó ninguna credencial.
 La conexión de un cliente Pi al editor real aún debe confirmarse en tu escritorio.
-Las 19 pruebas del adaptador y puente pasaron aquí; la ejecución del verificador
-independiente no pudo prepararse por una limitación con submódulos del entorno.
+Las 26 pruebas del adaptador, puente y lanzador pasaron aquí, con Wine simulado
+y puente/SDK reales; no equivalen a una prueba gráfica en tu escritorio.
+La ejecución del verificador independiente del adaptador no pudo prepararse
+por una limitación con submódulos del entorno.
 No compartas el token ni lo pegues en el chat.

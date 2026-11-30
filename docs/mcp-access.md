@@ -46,6 +46,27 @@ Once connected, ask the agent to call `dnft_ping`, then `dnft_status`. Example r
 
 Running `tools/dnft_mcp.py` by itself normally waits silently for an MCP client's JSON-RPC input on stdin; it is not an interactive chat command. Diagnostics use stderr, while stdout is reserved for the MCP protocol.
 
+## One-command desktop launcher
+
+With the tracker closed, run from your desktop terminal:
+
+```sh
+./PROBAR-MCP.sh
+```
+
+The executable wrapper locates the project virtualenv even when invoked from another directory. Its coordinator chooses a free loopback port and fresh in-memory token, starts the downloaded tracker in the project Wine prefix, waits up to 60 seconds for the bridge, then calls both tools through a real MCP stdio session. On success it opens an interactive `$SHELL` at the repository root with the same environment. Start your usual Pi/Gentle Shell command there, or pass a client explicitly:
+
+```sh
+./PROBAR-MCP.sh -- pi
+./PROBAR-MCP.sh --help
+```
+
+No command string is evaluated. Wine runs in a separate process group so Ctrl+C in the client does not kill the editor. The launcher never kills existing instances or the tracker it starts; on exit/failure, close that editor normally before another launch. The original parent terminal cannot receive exported variables from a child process: use the prepared shell, not an older Pi window.
+
+`--tracker PATH` selects another bridge-enabled build, `--wine PATH` selects the Wine executable, and `--startup-timeout SECONDS` accepts 1–300 seconds. No binaries/dependencies are installed automatically. No token file, global settings or trust override is created. The local account can still inspect process environments; this is not isolation from that account.
+
+Launcher tests use a fake Wine process running the real portable bridge, the real MCP SDK and a fixture client. They prove process/environment handoff and failure behavior, not real desktop/Wine rendering. Actual launcher-to-Pi use remains a desktop integration check.
+
 ## Pi / Gentle Shell project setup
 
 This project includes `.pi/mcp.json` for Pi's built-in MCP support. It uses the local virtualenv, `codemode` exposure and `${DNFT_BRIDGE_PORT}` / `${DNFT_BRIDGE_TOKEN}` environment references, not credential values. Start Pi from the **repository root** so the relative command/argument paths resolve correctly.

@@ -1,0 +1,156 @@
+"""Launcher CLI checks with a fake Wine executable and real bridge/MCP processes."""
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "PROBAR-MCP.sh"
+
+
+@unittest.skipUnless((ROOT / "artifacts/mcp-venv/bin/python").is_file(), "Prepare the project MCP virtualenv first")
+class LauncherTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.build = tempfile.TemporaryDirectory()
+        cls.host = str(Path(cls.build.name) / "bridge-host")
+        subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                        "-ISource", "Source/LocalAgentBridge.cpp", "tests/local_bridge_host.cpp",
+                        "-o", cls.host], cwd=ROOT, check=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.build.cleanup()
+
+    def setUp(self):
+        self.case = tempfile.TemporaryDirectory()
+        self.addCleanup(self.case.cleanup)
+        self.directory = Path(self.case.name)
+        self.pidfile = self.directory / "wine-fixture.pid"
+        self.addCleanup(self.stop_fixture)
+        self.wine = self.directory / "wine-fixture"
+        self.wine.write_text("""#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+import time
+Path(os.environ['DNFT_TEST_PID']).write_text(str(os.getpid()))
+mode = os.environ.get('DNFT_TEST_MODE', 'host')
+if mode == 'exit':
+    sys.exit(7)
+if mode == 'idle':
+    time.sleep(30)
+    sys.exit(0)
+with open(os.devnull, 'w') as sink:
+    os.dup2(sink.fileno(), 1)
+os.execv(sys.argv[1], [sys.argv[1]])
+""")
+        self.wine.chmod(0o700)
+        self.env = dict(os.environ, DISPLAY="launcher-fixture:0", DNFT_TEST_PID=str(self.pidfile),
+                        DNFT_BRIDGE_PORT="not-a-port", DNFT_BRIDGE_TOKEN="inherited-value-must-not-be-reused")
+
+    def stop_fixture(self):
+        if self.pidfile.exists():
+            try:
+                os.kill(int(self.pidfile.read_text()), signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+
+    def run_launcher(self, *, mode="host", display=True, command_style="absolute"):
+        env = dict(self.env, DNFT_TEST_MODE=mode)
+        if not display:
+            env.pop("DISPLAY", None)
+            env.pop("WAYLAND_DISPLAY", None)
+        agent = (
+            "import os,re,sys; from pathlib import Path; "
+            "assert re.fullmatch(r'[0-9a-f]{64}',os.environ['DNFT_BRIDGE_TOKEN']); "
+            "assert 1024<=int(os.environ['DNFT_BRIDGE_PORT'])<=65535; "
+            "assert os.environ['WINEARCH']=='win64'; "
+            "assert Path.cwd()==Path(" + repr(str(ROOT)) + "); "
+            "assert Path(sys.prefix)==Path(" + repr(str(ROOT / 'artifacts/mcp-venv')) + "); "
+            "assert Path(os.environ['WINEPREFIX']).is_relative_to(Path.cwd()/'artifacts'); "
+            "print('AGENT_ENV_OK')"
+        )
+        client_python = ROOT / "artifacts/mcp-venv/bin/python"
+        client_script = self.directory / "client-fixture"
+        client_script.write_text(f"#!{client_python}\nimport sys\n"
+                                 "assert sys.argv[1:] == ['argument with spaces', '--literal']\n" + agent + "\n")
+        client_script.chmod(0o700)
+        wine_command = str(self.wine)
+        client_command = [str(client_python), "-c", agent]
+        if command_style == "relative":
+            wine_command = "./wine-fixture"
+            client_command = ["./client-fixture", "argument with spaces", "--literal"]
+        elif command_style == "relative_path":
+            env["PATH"] = "." + os.pathsep + env["PATH"]
+            wine_command = "wine-fixture"
+            client_command = ["client-fixture", "argument with spaces", "--literal"]
+        with tempfile.TemporaryFile(mode="w+") as out, tempfile.TemporaryFile(mode="w+") as err:
+            process = subprocess.Popen([str(LAUNCHER), "--wine", wine_command, "--tracker", self.host,
+                                        "--startup-timeout", "2", "--", *client_command],
+                                       cwd=self.directory, env=env, stdout=out, stderr=err)
+            self.addCleanup(self.stop_launcher, process)
+            code = process.wait(timeout=25)
+            out.seek(0)
+            err.seek(0)
+            return code, out.read(), err.read()
+
+    @staticmethod
+    def stop_launcher(process):
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=3)
+
+    def test_session_environment_and_mcp(self):
+        code, stdout, stderr = self.run_launcher()
+        expected = (
+            "Starting tracker with a fresh local session.\n"
+            'MCP dnft_ping: {"ok": true, "protocol": 1, "reply": "pong"}\n'
+            'MCP dnft_status: {"ok": true, "protocol": 1, "loaded": false}\n'
+            "Session ready. No token was saved.\n"
+            "Tracker stays open when this client/shell exits; close it normally.\n"
+            "AGENT_ENV_OK\n"
+        )
+        self.assertEqual((code, stdout, stderr), (0, expected, ""))
+        self.assertTrue(self.pidfile.is_file())
+        os.kill(int(self.pidfile.read_text()), 0)  # The launcher did not kill the tracker.
+
+    def test_caller_paths_explicit_relative(self):
+        code, stdout, stderr = self.run_launcher(command_style="relative")
+        self.assertEqual((code, stderr), (0, ""), stdout)
+        self.assertIn("AGENT_ENV_OK\n", stdout)
+
+    def test_caller_paths_relative_path_entries(self):
+        code, stdout, stderr = self.run_launcher(command_style="relative_path")
+        self.assertEqual((code, stderr), (0, ""), stdout)
+        self.assertIn("AGENT_ENV_OK\n", stdout)
+
+    def test_wine_exit_does_not_start_agent(self):
+        code, stdout, stderr = self.run_launcher(mode="exit")
+        self.assertEqual((code, stdout), (1, "Starting tracker with a fresh local session.\n"))
+        self.assertEqual(stderr, "Tracker exited before its bridge was ready (exit 7). If another instance is open, close it normally before retrying.\n")
+        self.assertNotIn("AGENT_ENV_OK", stdout)
+
+    def test_timeout_does_not_kill_tracker(self):
+        code, stdout, stderr = self.run_launcher(mode="idle")
+        self.assertEqual((code, stdout), (1, "Starting tracker with a fresh local session.\n"))
+        self.assertEqual(stderr, "Tracker bridge was not ready within 2 seconds. Close this tracker normally before trying again.\n")
+        os.kill(int(self.pidfile.read_text()), 0)
+
+    def test_desktop_required(self):
+        code, stdout, stderr = self.run_launcher(display=False)
+        self.assertEqual((code, stdout, stderr),
+                         (2, "", "Run this launcher from a desktop terminal with DISPLAY or WAYLAND_DISPLAY.\n"))
+        self.assertFalse(self.pidfile.exists())
+
+    def test_help(self):
+        result = subprocess.run([str(LAUNCHER), "--help"], capture_output=True, text=True, timeout=5)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertIn("DNFT_BRIDGE_TOKEN", result.stdout)
+        self.assertIn("--tracker", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
