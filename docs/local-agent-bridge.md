@@ -1,6 +1,6 @@
 # Query the running tracker through a local bridge
 
-The experimental bridge exposes **read-only `ping`, `status`, and paginated musical inspection** on IPv4 loopback. It is disabled by default. Basic Linux-to-Wine queries, normal editor use, audio and exit have been confirmed in the user's environment. This is the communication layer, **not an MCP server or an agent runtime**; a separate [MCP stdio adapter](mcp-access.md) exposes ping/status plus nine typed inspection tools. New queries require a rebuilt native executable; native build and fresh Wine acceptance remain pending.
+The experimental bridge exposes **read-only `ping`, `status`, and paginated musical inspection** on IPv4 loopback, plus a separately gated native single-cell pitch operation. It is disabled by default, and writes remain disabled unless explicitly enabled at native startup. See [native pitch editing](mcp-pitch-editing.md) for the new protocol, permission boundary and pending native acceptance; the current probe/launcher/MCP adapter do not yet expose it. Basic Linux-to-Wine queries, normal editor use, audio and exit have been confirmed in the user's environment. This is the communication layer, **not an MCP server or an agent runtime**; a separate [MCP stdio adapter](mcp-access.md) exposes ping/status plus nine typed inspection tools. New queries require a rebuilt native executable; native build and fresh Wine acceptance remain pending.
 
 ## Quick path: Linux and Wine
 
@@ -34,6 +34,7 @@ On native Windows, set the same environment variables before launching the rebui
 |---|---|
 | `DNFT_BRIDGE_PORT` | Decimal integer from 1024 to 65535 |
 | `DNFT_BRIDGE_TOKEN` | 32–128 lowercase hexadecimal characters; use the generated 64-character token above |
+| `DNFT_BRIDGE_ALLOW_WRITE` | Optional native startup flag: exact `1` enables pitch writes; absent/any other value leaves reads available and writes disabled |
 
 Both variables are required to enable the bridge. Missing both leaves it disabled without a timer or listener. Partial/invalid configuration, an occupied port, or socket/timer initialization failure leaves it disabled and displays a warning; the editor can still be used. Credentials are not logged or stored in settings. To disable it, close the application normally, unset both variables, and relaunch.
 
@@ -55,7 +56,15 @@ One request per TCP connection to `127.0.0.1:<port>`:
 <session-token>\tpatch <slot>\n
 <session-token>\twave <slot> <wave-index> <item-start>\n
 <session-token>\tmodulation <slot> <item-start>\n
+<session-token>\tedit_context <track> <channel> <pattern> <row>\n
+<session-token>\tset_pitch <track> <channel> <pattern> <row> <document-id> <expected-cell> <note> <octave>\n
 ```
+
+The last two verbs are native-only additions in this unit; their exact hex encoding,
+response shapes, opt-in and error/unknown-result semantics are specified in
+[native pitch editing](mcp-pitch-editing.md#wire-contract-protocol-1).
+Old ping/status/inspection response fields are unchanged. Write capability is
+reported only by `edit_context`, not by `status`.
 
 Here `\t` and `\n` denote an actual tab and LF. Requests are at most 256 bytes including LF. The bridge replies with one JSON line, at most 2048 bytes, then closes the connection. Only the first request is serviced; trailing data already received with that request is rejected. Do not pipeline requests.
 
@@ -118,7 +127,7 @@ The Python probe accepts these positional commands and the MCP adapter exposes t
 - IPv4 `127.0.0.1` only: no wildcard or remote listener. Localhost TCP still uses a port, but does not require Internet.
 - Mandatory token checked before reading document state. Other local processes can connect; processes with access to your user environment can obtain the token. This is not isolation from a compromised local account or encryption for remote use.
 - One active connection, bounded input/output, nonblocking socket calls. Each 50 ms UI tick attempts at most one accept, receive and send. A slow client can occupy the slot until its deadline, but cannot make a blocking network call on the UI thread.
-- The snapshot executes on the UI thread and uses a nonblocking document lock. No agent/model work, worker threads, saving, importing, editing, or arbitrary command execution happens here.
+- The snapshot executes on the UI thread and uses a nonblocking document lock. No agent/model work, worker threads, saving, importing, or arbitrary command execution happens here. Only the separately opted-in native `set_pitch` can edit a cell, under the same lock; read-only operations remain nonmutating.
 - Frame teardown kills the timer and closes sockets; application exit repeats cleanup safely. CLI export/help paths do not start the bridge.
 
 The transport is isolated from MFC and can be tested on Linux using the same production C++ implementation. Its POSIX branch is a test/transport portability path; it does not make the tracker itself a Linux application.
@@ -131,8 +140,8 @@ python3 -m unittest discover -s tests -p 'test_musical_inspection.py' -v
 python3 -m unittest discover -s tests -p 'test_instrument_inspection.py' -v
 ```
 
-Requires Python 3 and `g++` with C++17. Tests build a temporary host and exercise the public TCP protocol and Python probe. Musical tests use a synthetic document with production parsing, bounds checking and JSON serialization, including rejection read counters and maximum-byte note values. Instrument tests likewise use a synthetic provider, covering sparse/highest slots, all six types, escaped/non-ASCII names, sequence metadata and empty/disabled/shared references, DPCM endpoints, VRC7 registers, FDS tables, N163 non-FDS sizes, final pages, errors and the JSON byte limit. Rejection counters count item/name payload reads, not bounds metadata. Synthetic allocation counters are not proof of the real MFC storage path or native encoding/locking: those paths require native validation. These tests do **not** prove MFC compilation, actual document snapshots, audio behavior, or Winsock/Wine compatibility. The helper is header-only; no new compilation unit/project wiring is needed.
+Requires Python 3 and `g++` with C++17. Tests build a temporary host and exercise the public TCP protocol and Python probe. Musical tests use a synthetic document with production parsing, bounds checking and JSON serialization, including rejection read counters and maximum-byte note values. Instrument tests likewise use a synthetic provider, covering sparse/highest slots, all six types, escaped/non-ASCII names, sequence metadata and empty/disabled/shared references, DPCM endpoints, VRC7 registers, FDS tables, N163 non-FDS sizes, final pages, errors and the JSON byte limit. Rejection counters count item/name payload reads, not bounds metadata. Synthetic allocation counters are not proof of the real MFC storage path or native encoding/locking: those paths require native validation. These tests do **not** prove MFC compilation, actual document snapshots, audio behavior, or Winsock/Wine compatibility. The existing read-inspection helpers are header-only. The new native pitch helper and dedicated MFC Action have their own compilation units and project wiring; see the [pitch verification limits](mcp-pitch-editing.md#verification-evidence-and-limits).
 
 Before treating the host integration as verified, build the modified Windows executable and check: normal launch with no bridge variables; invalid configuration; ping/status while editing, opening and closing modules; editor responsiveness with an incomplete request; and normal application exit with a pending connection. Compare status fields with the visible editor and confirm that modified state/undo history are unchanged. Existing CLI export must still work with bridge variables set and must not create a listener.
 
-Next: connect your chosen agent through the [read-only MCP adapter](mcp-access.md). Editing patterns, creating instruments, and an embedded prompt panel remain outside this bridge.
+Next: connect your chosen agent through the [read-only MCP adapter](mcp-access.md). The native pitch extension is documented separately and is not yet exposed by that adapter. Whole-pattern editing, creating instruments, and an embedded prompt panel remain outside this bridge.

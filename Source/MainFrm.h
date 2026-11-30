@@ -30,6 +30,7 @@
 #include "CustomControls.h"
 #include "FindDlg.h"		// // //
 #include "PatternData.h"
+#include "LocalAgentEdit.h"
 
 enum frame_edit_pos_t { 
 	FRAME_EDIT_POS_TOP, 
@@ -53,6 +54,7 @@ class CVisualizerWnd;
 class CInstrumentFileTree;
 class Action;
 class History;
+class CFamiTrackerDoc;
 class CFrameEditor;
 class CGrooveDlg;		// // //
 class CBookmarkDlg;
@@ -109,6 +111,9 @@ public:
 	bool	AddAction(Action *pAction);
 	Action *GetLastAction(int Filter) const;
 	void	ResetUndo();
+	bool	InvalidateAgentHistory();
+	bool	AgentHistoryStale() const;
+	std::string AgentPitchRequest(const LocalAgentEdit::Request &request, CFamiTrackerDoc &doc);
 
 	bool	ChangeAllPatterns() const;
 	
@@ -206,6 +211,7 @@ private:  // control bar embedded members
 	CImageList			m_ilInstToolBar;
 
 	History		*m_history;
+	std::shared_ptr<LocalAgentEdit::Lifetime> m_agentHistory;
 
 	int					m_iFrameEditorPos;
 	control_panel_pos_t	m_iControlPanelPos;		// // // 050B

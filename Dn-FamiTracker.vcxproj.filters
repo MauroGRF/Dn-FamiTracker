@@ -249,6 +249,12 @@
     <ClCompile Include="Source\Exception.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Source\LocalAgentEdit.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\LocalAgentNoteAction.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Source\LocalAgentBridge.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -759,6 +765,12 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Source\Exception.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\LocalAgentEdit.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\LocalAgentNoteAction.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Source\LocalAgentBridge.h">

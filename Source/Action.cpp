@@ -58,6 +58,12 @@ void History::Clear()
 	m_RedoStack.clear();
 }
 
+void History::PrepareCapacity()
+{
+	m_UndoStack.reserve(MAX_LEVELS);
+	m_RedoStack.reserve(MAX_LEVELS);
+}
+
 void History::Push(Action *pAction)
 {
 	auto ptr = std::unique_ptr<Action>(pAction);		// // //

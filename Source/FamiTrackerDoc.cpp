@@ -244,6 +244,7 @@ CFamiTrackerDoc::CFamiTrackerDoc() :
 	m_iPlaybackRateType(0)
 {
 	// Initialize document object
+	RenewAgentIdentity();
 
 	ResetDetuneTables();		// // //
 	ResetOPLLPatches();
@@ -262,6 +263,7 @@ CFamiTrackerDoc::CFamiTrackerDoc() :
 
 CFamiTrackerDoc::~CFamiTrackerDoc()
 {
+	m_agentLife->Invalidate();
 	// Clean up
 
 	// Patterns
@@ -412,8 +414,15 @@ void CFamiTrackerDoc::OnCloseDocument()
 	CDocument::OnCloseDocument();
 }
 
+void CFamiTrackerDoc::RenewAgentIdentity() noexcept
+{
+	m_agentLife->Invalidate();
+	m_agentLife->identity = LocalAgentEdit::NewIdentity();
+}
+
 void CFamiTrackerDoc::DeleteContents()
 {
+	RenewAgentIdentity();
 	// Current document is being unloaded, clear and reset variables and memory
 	// Delete everything because the current object is being reused in SDI
 
@@ -3421,6 +3430,7 @@ void CFamiTrackerDoc::SetPatternLength(unsigned int Track, unsigned int Length)
 
 	CPatternData *pTrack = GetTrack(Track);
 	if (pTrack->GetPatternLength() != Length) {
+		RenewAgentIdentity();
 		pTrack->SetPatternLength(Length);
 		SetModifiedFlag();
 	}
@@ -3854,6 +3864,7 @@ void CFamiTrackerDoc::SwapChannels(unsigned int Track, unsigned int First, unsig
 	ASSERT(First < MAX_CHANNELS);
 	ASSERT(Second < MAX_CHANNELS);
 
+	RenewAgentIdentity();
 	CPatternData *pTrack = GetTrack(Track);
 	pTrack->SwapChannels(First, Second);
 
@@ -4054,6 +4065,7 @@ int CFamiTrackerDoc::AddTrack()
 	if (NewTrack >= MAX_TRACKS)
 		return -1;
 
+	RenewAgentIdentity();
 	AllocateTrack(NewTrack);
 
 	++m_iTrackCount;
@@ -4071,6 +4083,7 @@ void CFamiTrackerDoc::RemoveTrack(unsigned int Track)
 	ASSERT(m_iTrackCount > 1);
 	ASSERT(m_pTracks[Track] != NULL);
 
+	RenewAgentIdentity();
 	delete m_pTracks[Track];
 	
 	// Move down all other tracks
@@ -4119,6 +4132,7 @@ void CFamiTrackerDoc::MoveTrackDown(unsigned int Track)
 
 void CFamiTrackerDoc::SwapTracks(unsigned int Track1, unsigned int Track2)
 {
+	RenewAgentIdentity();
 	std::swap(m_pTracks[Track1], m_pTracks[Track2]);
 	m_pBookmarkManager->SwapTracks(Track1, Track2);		// // //
 }
@@ -4158,6 +4172,7 @@ unsigned int CFamiTrackerDoc::GetTrackCount() const
 
 void CFamiTrackerDoc::SelectExpansionChip(unsigned char Chip, bool Move)
 {
+	RenewAgentIdentity();
 	// // // Move pattern data upon removing expansion chips
 	if (Move) {
 		int oldIndex[CHANNELS] = {};
@@ -4277,6 +4292,7 @@ bool CFamiTrackerDoc::ExpansionEnabled(int Chip) const
 
 void CFamiTrackerDoc::SetNamcoChannels(int Channels, bool Move)
 {
+	RenewAgentIdentity();
 	int oldIndex[CHANNELS] = {};		// // //
 	int newIndex[CHANNELS] = {};
 	for (int j = 0; j < CHANNELS; j++)
@@ -4447,12 +4463,14 @@ int CFamiTrackerDoc::GetChannelPosition(int Channel, unsigned char Chip)		// // 
 
 void CFamiTrackerDoc::ResetChannels()
 {
+	RenewAgentIdentity();
 	// Clears all channels from the document
 	m_iRegisteredChannels = 0;
 }
 
 void CFamiTrackerDoc::RegisterChannel(CTrackerChannel *pChannel, int ChannelType, int ChipType)
 {
+	RenewAgentIdentity();
 	// Adds a channel to the document
 	m_pChannels[m_iRegisteredChannels] = pChannel;
 	m_iChannelTypes[m_iRegisteredChannels] = ChannelType;

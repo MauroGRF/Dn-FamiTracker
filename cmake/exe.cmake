@@ -293,6 +293,10 @@ add_executable(${exe}
         Source/Factory.h
         Source/LocalAgentBridge.cpp
         Source/LocalAgentBridge.h
+        Source/LocalAgentEdit.cpp
+        Source/LocalAgentEdit.h
+        Source/LocalAgentNoteAction.cpp
+        Source/LocalAgentNoteAction.h
         Source/FamiTracker.cpp
         Source/FamiTracker.h
         Source/FamiTrackerDoc.cpp

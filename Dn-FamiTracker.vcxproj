@@ -551,6 +551,8 @@
     <ClCompile Include="Source\ConfigVersion.cpp" />
     <ClCompile Include="Source\DetuneDlg.cpp" />
     <ClCompile Include="Source\Exception.cpp" />
+    <ClCompile Include="Source\LocalAgentEdit.cpp" />
+    <ClCompile Include="Source\LocalAgentNoteAction.cpp" />
     <ClCompile Include="Source\LocalAgentBridge.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -755,6 +757,8 @@
     <ClInclude Include="Source\DetuneDlg.h" />
     <ClInclude Include="Source\Exception.h" />
     <ClInclude Include="Source\LocalAgentBridge.h" />
+    <ClInclude Include="Source\LocalAgentEdit.h" />
+    <ClInclude Include="Source\LocalAgentNoteAction.h" />
     <ClInclude Include="Source\FamiTracker.h" />
     <ClInclude Include="Source\FamiTrackerDoc.h" />
     <ClInclude Include="Source\FamiTrackerTypes.h" />

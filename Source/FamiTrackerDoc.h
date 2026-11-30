@@ -35,6 +35,7 @@
 // // //
 #include "FTMComponentInterface.h"
 #include "Settings.h"		// // //
+#include "LocalAgentEdit.h"
 
 #include "json/json.hpp" // !! !!
 
@@ -137,6 +138,9 @@ public:
 	//
 	bool IsFileLoaded() const;
 	bool HasLastLoadFailed() const;
+
+	const std::shared_ptr<LocalAgentEdit::Lifetime> &AgentLifetime() const { return m_agentLife; }
+	void RenewAgentIdentity() noexcept;
 
 	// Import
 	static CFamiTrackerDoc* LoadImportFile(LPCTSTR lpszPathName);
@@ -523,6 +527,7 @@ private:
 	// State variables
 	//
 
+	std::shared_ptr<LocalAgentEdit::Lifetime> m_agentLife = std::make_shared<LocalAgentEdit::Lifetime>();
 	bool			m_bFileLoaded;			// Is a file loaded?
 	bool			m_bFileLoadFailed;		// Last file load operation failed
 	unsigned int	m_iFileVersion;			// Loaded file version

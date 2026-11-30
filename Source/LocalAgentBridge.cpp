@@ -57,6 +57,7 @@ struct AgentBridge::State {
 	Socket listener = NoSocket;
 	Socket client = NoSocket;
 	std::string token, input, output;
+	bool allowWrite = false;
 	size_t sent = 0;
 	Clock::time_point deadline;
 #ifdef _WIN32
@@ -88,12 +89,16 @@ AgentBridge::StartResult AgentBridge::StartFromEnvironment()
 	Stop();
 	// Win32 reads are bounded and avoid deprecated MSVC CRT getenv (/WX).
 #ifdef _WIN32
-	char portBuffer[6] {}, tokenBuffer[129] {};
+	char portBuffer[6] {}, tokenBuffer[129] {}, writeBuffer[2] {};
+	const char *writeFlag = nullptr;
+	const bool writeValid = ReadEnvironment("DNFT_BRIDGE_ALLOW_WRITE", writeBuffer, sizeof(writeBuffer), writeFlag);
 	const char *portText = nullptr, *token = nullptr;
 	if (!ReadEnvironment("DNFT_BRIDGE_PORT", portBuffer, sizeof(portBuffer), portText) ||
 		!ReadEnvironment("DNFT_BRIDGE_TOKEN", tokenBuffer, sizeof(tokenBuffer), token))
 		return StartResult::InvalidConfiguration;
 #else
+	const char *writeFlag = std::getenv("DNFT_BRIDGE_ALLOW_WRITE");
+	const bool writeValid = true;
 	const char *portText = std::getenv("DNFT_BRIDGE_PORT");
 	const char *token = std::getenv("DNFT_BRIDGE_TOKEN");
 #endif
@@ -135,6 +140,9 @@ AgentBridge::StartResult AgentBridge::StartFromEnvironment()
 		listen(next->listener, 1) != 0)
 		return StartResult::Unavailable;
 	next->token = token;
+	// Startup-only capability, independent of authentication. Invalid values fail
+	// closed for writes without taking away existing read-only operations.
+	next->allowWrite = writeValid && writeFlag && std::strcmp(writeFlag, "1") == 0;
 	state = std::move(next);
 	return StartResult::Started;
 }
@@ -180,6 +188,7 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 					else {
 						LocalAgentInspection::Request request;
 						const char *error = command == "status" ? nullptr : LocalAgentInspection::Parse(command, request);
+						request.edit.allowWrite = s.allowWrite;
 						if (error) s.output = LocalAgentInspection::Error(error);
 						else if (command == "status") s.output = snapshot();
 						else s.output = inspect ? inspect(request) : LocalAgentInspection::Error("not_loaded");

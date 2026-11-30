@@ -28,6 +28,7 @@
 #include "LocalAgentBridge.h"
 #include "LocalAgentInspection.h"
 #include "LocalAgentInstrumentInspection.h"
+#include "LocalAgentNoteAction.h"
 #include "ExportDialog.h"
 #include "CreateWaveDlg.h"
 #include "InstrumentEditDlg.h"
@@ -1803,6 +1804,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				if (!doc->IsFileLoaded())
 					return request.kind == LocalAgentInspection::Kind::Status ?
 						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
+				if (request.kind == LocalAgentInspection::Kind::EditContext || request.kind == LocalAgentInspection::Kind::SetPitch)
+					return AgentPitchRequest(request.edit, *doc);
 				if (LocalAgentInspection::IsInstrumentRequest(request.kind)) {
 					LocalAgentInspection::NativeInstrumentProvider provider(*doc->GetInstrumentManager());
 					return LocalAgentInspection::InstrumentSnapshot(request, provider);
@@ -2868,6 +2871,7 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCopyDataStruct)
 bool CMainFrame::AddAction(Action *pAction)
 {
 	ASSERT(m_history != NULL);
+	InvalidateAgentHistory();
 
 	pAction->SaveUndoState(this);
 
@@ -2905,6 +2909,7 @@ bool CMainFrame::AddAction(Action *pAction)
 Action *CMainFrame::GetLastAction(int Filter) const
 {
 	ASSERT(m_history != NULL);
+	if (AgentHistoryStale()) return nullptr;
 	Action *pAction = m_history->GetLastAction();
 	return (pAction == NULL || pAction->GetAction() != Filter) ? NULL : pAction;
 }
@@ -2914,11 +2919,60 @@ void CMainFrame::ResetUndo()
 	ASSERT(m_history != NULL);
 
 	m_history->Clear();
+	if (m_agentHistory) m_agentHistory->stale = false;
+	m_agentHistory.reset();
+}
+
+bool CMainFrame::AgentHistoryStale() const
+{
+	return m_agentHistory && m_agentHistory->actions && m_agentHistory->stale;
+}
+
+bool CMainFrame::InvalidateAgentHistory()
+{
+	if (!AgentHistoryStale()) return false;
+	ResetUndo();
+	return true;
+}
+
+std::string CMainFrame::AgentPitchRequest(const LocalAgentEdit::Request &request, CFamiTrackerDoc &doc)
+{
+	// Called only under the existing UI-thread LockDocument(0)/RAII guard.
+	stChanNote before, after;
+	std::string reply;
+	std::unique_ptr<LocalAgentNoteAction> action;
+	try {
+		if (const char *error = LocalAgentEdit::Prepare(request, doc, before, after))
+			return LocalAgentEdit::Error(error);
+		if (!request.write) return LocalAgentEdit::Context(request, doc, before);
+		reply = LocalAgentEdit::Result(request, before, after); // Allocate response BEFORE mutation.
+		if (before == after) return reply; // No capacity changes, redo truncation or history entry.
+		m_history->PrepareCapacity(); // May throw; logical history and document remain unchanged.
+		action = std::make_unique<LocalAgentNoteAction>(doc, request, before, after);
+	}
+	catch (const std::bad_alloc &) { return LocalAgentEdit::Error("allocation_failed"); }
+
+	// Initial Redo is deferred: AddAction records ownership before any cell mutation.
+	// Do not access the raw pointer if AddAction rejects (it deletes the action).
+	auto *recorded = action.release();
+	try {
+		if (!AddAction(recorded)) return LocalAgentEdit::Error("conflict");
+		m_agentHistory = doc.AgentLifetime();
+		recorded->Commit();
+		stChanNote readback;
+		if (!doc.ReadPatternNote(request.track, request.pattern, request.channel, request.row, &readback) || !(readback == after))
+			return LocalAgentEdit::Error("outcome_unknown");
+	}
+	catch (CException *e) { e->Delete(); return LocalAgentEdit::Error("outcome_unknown"); }
+	catch (...) { return LocalAgentEdit::Error("outcome_unknown"); }
+	return reply;
 }
 
 void CMainFrame::OnEditUndo()
 {
 	ASSERT(m_history != NULL);
+	// Return before the existing modified-flag bookkeeping, not a stale Action no-op.
+	if (InvalidateAgentHistory()) return;
 
 	if (Action *pAction = m_history->PopUndo()) {
 		pAction->RestoreRedoState(this);		// // //
@@ -2934,6 +2988,7 @@ void CMainFrame::OnEditUndo()
 void CMainFrame::OnEditRedo()
 {
 	ASSERT(m_history != NULL);
+	if (InvalidateAgentHistory()) return;
 
 	if (Action *pAction = m_history->PopRedo()) {
 		pAction->RestoreUndoState(this);		// // //
@@ -2946,14 +3001,14 @@ void CMainFrame::OnUpdateEditUndo(CCmdUI *pCmdUI)
 {
 	ASSERT(m_history != NULL);
 
-	pCmdUI->Enable(m_history->CanUndo() ? 1 : 0);
+	pCmdUI->Enable(!AgentHistoryStale() && m_history->CanUndo() ? 1 : 0);
 }
 
 void CMainFrame::OnUpdateEditRedo(CCmdUI *pCmdUI)
 {
 	ASSERT(m_history != NULL);
 
-	pCmdUI->Enable(m_history->CanRedo() ? 1 : 0);
+	pCmdUI->Enable(!AgentHistoryStale() && m_history->CanRedo() ? 1 : 0);
 }
 
 void CMainFrame::UpdateMenus()

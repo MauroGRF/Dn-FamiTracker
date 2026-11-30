@@ -15,12 +15,14 @@ class InspectionHeaderTests(unittest.TestCase):
             source = Path(scratch) / 'header-smoke.cpp'
             executable = Path(scratch) / 'header-smoke'
             source.write_text('''#include <algorithm>
+#include <memory>
 #include <string>
 #include "FamiTrackerTypes.h"
 // Simulate Winsock/Windows exposing min before the inspection headers.
 #define min(a, b) DNFT_UNEXPECTED_WINDOWS_MIN_MACRO(a, b)
 #include "LocalAgentInspection.h"
 #include "LocalAgentInstrumentInspection.h"
+#include "LocalAgentEdit.h"
 int main() {
     LocalAgentInspection::Request request;
     return LocalAgentInspection::Parse("notes 0 0 0 0", request) ||

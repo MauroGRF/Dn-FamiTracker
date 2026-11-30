@@ -80,6 +80,10 @@ public:
 	// Clear the undo list
 	void Clear();
 
+	// Reserve both bounded stacks before an agent mutation. Logical history is
+	// unchanged even if allocation throws. Existing Push/Pop behavior is unchanged.
+	void PrepareCapacity();
+
 	// Add new action to undo list
 	void Push(Action *pAction);
 
