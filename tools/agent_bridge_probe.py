@@ -8,20 +8,31 @@ import socket
 import sys
 
 from dnft_mcp_inspection import OPERATIONS, arguments
+import dnft_mcp_pitch as pitch
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     grammar = '; '.join(command + ' ' + ' '.join(f'{key}[0-{maximum}]' for key, maximum in fields)
                         for command, fields in OPERATIONS.items())
-    parser.epilog = 'Inspection positional arguments (zero-based): ' + grammar + '. Follow reply next; null ends paging.'
-    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS), default="status",
-                        help="read-only query (default: status)")
+    parser.epilog = ('Inspection positional arguments (zero-based): ' + grammar +
+        '. Follow reply next; null ends paging. Read-only edit_context: track[0-63] channel[0-27] '
+        'pattern[0-255] row[0-255]. Writing set_pitch: same address, document_id[32 lowercase hex], '
+        'expected_cell[24 lowercase hex], note[1-12], octave[0-7]. Requires independent native startup '
+        'opt-in; stale identity/full cell produces conflict. Never automatically retry a write; '
+        'lost/invalid reply means outcome unknown: re-read and inspect native history.')
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values()), default="status",
+                        help="read-only query (default: status), or opt-in writing set_pitch")
     parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
                         help="local port; defaults to DNFT_BRIDGE_PORT")
     args = parser.parse_args()
-    if args.command in OPERATIONS:
+    if args.command in pitch.TOOL_OPERATIONS.values():
+        try:
+            pitch_parameters = pitch.positional(args.command, args.parameters)
+        except ValueError:
+            parser.error('invalid pitch arguments; see --help for strict positional parameters')
+    elif args.command in OPERATIONS:
         fields = OPERATIONS[args.command]
         try:
             if len(args.parameters) != len(fields) or any(not re.fullmatch(r'0|[1-9][0-9]{0,4}', value) for value in args.parameters):
@@ -43,7 +54,10 @@ def main():
         parser.error("DNFT_BRIDGE_TOKEN must contain 32-128 lowercase hexadecimal characters")
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=3) as connection:
-            connection.sendall(f"{token}\t{command}\n".encode("ascii"))
+            request = f"{token}\t{command}\n".encode("ascii")
+            if len(request) > 256:
+                raise ValueError('bridge request exceeds 256 bytes')
+            connection.sendall(request)
             response = b""
             while True:
                 chunk = connection.recv(2049 - len(response))
@@ -54,13 +68,21 @@ def main():
                     raise ValueError("bridge reply exceeds 2048 bytes")
         if not response.endswith(b"\n") or response.count(b"\n") != 1:
             raise ValueError("incomplete or malformed bridge reply")
-        result = json.loads(response)
+        raw = response.decode('ascii')
+        result = pitch.decode_reply(raw) if args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw)
         if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             raise ValueError("invalid bridge reply")
+        if args.command in pitch.TOOL_OPERATIONS.values() and result['ok'] is True:
+            pitch.clean_reply(args.command, pitch_parameters, result)
+        if args.command == 'set_pitch' and result['ok'] is False:
+            # Keep well-formed native errors on stdout; diagnostics stay fixed/safe.
+            if pitch.rejection(result) == pitch.UNKNOWN:
+                print(pitch.UNKNOWN, file=sys.stderr)
+                return 1
         sys.stdout.write(response.decode("ascii"))
         return 0 if result["ok"] else 1
-    except (OSError, ValueError, UnicodeError) as error:
-        print(f"Local agent bridge: {error}", file=sys.stderr)
+    except (OSError, ValueError, UnicodeError, RecursionError) as error:
+        print(pitch.UNKNOWN if args.command == 'set_pitch' else f"Local agent bridge: {error}", file=sys.stderr)
         return 1
 
 

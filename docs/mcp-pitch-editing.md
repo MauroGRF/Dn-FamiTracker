@@ -1,6 +1,6 @@
 # Native opt-in: change one existing pitch
 
-The native bridge now has a **read-only edit context** and a separate **single-cell pitch operation**. Writes are closed by default, even with a valid bridge token. The launcher now provides the T2 startup opt-in; the T3 Python probe and MCP edit tools are **still pending**. The launcher flag alone does not establish that a tracker binary supports writes. Do not send edits to the user's running tracker. Native build and human-authorized disposable-module acceptance are still required.
+The bridge, bounded Python probe and MCP adapter now expose a **read-only edit context** and a separate **single-cell pitch operation**. Writes are closed by default, even with a valid bridge token. The launcher provides independent tracker-only startup opt-in. The launcher flag alone does not establish that a tracker binary supports writes: **the currently available `54d8c73e` binary is not a write-capable build**. Do not send edits to the user's running tracker. Native Windows build and human-authorized disposable-module undo/load acceptance are still pending.
 
 ## Safe workflow
 
@@ -43,7 +43,59 @@ The launcher removes inherited `DNFT_BRIDGE_ALLOW_WRITE` values from its shared 
 
 **This is not per-client authorization.** Clients still hold the shared bridge credential, so every holder can write while the native gate is enabled, despite not receiving the environment flag. Relaunch the tracker without opt-in to close that gate; changing a client's environment cannot revoke it in an already running tracker. The launcher never kills an existing editor. Close editors normally and preserve unsaved work.
 
-Older/read-only binaries may ignore the flag or lack the edit operations. Successful ping/status self-checks only establish read compatibility, **not write capability**; use the supported edit-context capability when T3 becomes available. The Python probe/MCP edit tools remain pending, and native build/undo/load acceptance remains unverified. These examples enable startup permission only; they do not perform a write.
+Older/read-only binaries may ignore the flag or lack the edit operations. Successful ping/status self-checks only establish read compatibility, **not write capability**; read `dnft_edit_context.write_enabled` on the explicitly selected future write-capable binary. Native Windows build/undo/load acceptance remains unverified. These launcher examples enable startup permission only; they do not perform a write.
+
+## MCP tools and bounded probe (T3 implemented)
+
+The original eleven tools retain their names, arguments, annotations, errors and response fields. Two new tools are discovered without loading credentials/configuration:
+
+| Tool | Required arguments (no defaults/extras) | Annotations |
+|---|---|---|
+| `dnft_edit_context` | `track` 0–63, `channel` 0–27, `pattern` 0–255, `row` 0–255 | read-only, idempotent, non-destructive, closed-world |
+| `dnft_set_pitch` | Same address plus `document_id`, `expected_cell`, `note` 1–12, `octave` 0–7 | **writing**, **not idempotent**, non-destructive (reversible), closed-world |
+
+Every numeric argument is a required JSON **integer** with the stated minimum/maximum. Booleans, strings, floats, nulls, missing fields and extra fields are rejected **before SDK coercion, configuration or transport**. `document_id` has JSON Schema `type:string, pattern:^[0-9a-f]{32}$`; `expected_cell` has `type:string, pattern:^[0-9a-f]{24}$`. Address minima are 0, note minimum is 1. Runtime validation forbids all extras even if a client ignores the advertised property list. There are no force/overwrite, batch, selection, cursor, caller permission or preview-token arguments. Native applicability decides whether the *stored* pitch is writable; arbitrary expected raw bytes are not normalized or rejected as non-tonal by Python.
+
+### Read, inspect, then explicitly write once
+
+On an authorized disposable module in the explicitly selected future write-capable executable:
+
+```json
+{"name":"dnft_edit_context","arguments":{"track":0,"channel":0,"pattern":0,"row":0}}
+```
+
+The MCP context retains the native envelope (`ok`, `protocol`, `document_id`, explicit address, `write_enabled`, `frames`), but replaces native `cell` hex with:
+
+```json
+{"expected_cell":"0103fffe00ff01fe02fdfffc","cell":{"raw":"0103fffe00ff01fe02fdfffc","note":1,"octave":3,"instrument":255,"volume":254,"effects":[{"id":0,"param":255},{"id":1,"param":254},{"id":2,"param":253},{"id":255,"param":252}]}}
+```
+
+`expected_cell` is the opaque copy-back input. `cell.raw` is the same encoding; the decoded unsigned byte fields are a human-readable preview, not write fields. Effects have numeric `id` and `param` only: no effect letters or interpretation. All four slots and unusual stored values are preserved. `frames` is the complete ascending unique list (0–255, at most 256); an empty list is valid. `write_enabled` must be a strict boolean. Non-tonal/special/blank context reads may succeed without permitting a write.
+
+Only after inspecting that context, copy its actual identity and expected cell:
+
+```json
+{"name":"dnft_set_pitch","arguments":{"track":0,"channel":0,"pattern":0,"row":0,"document_id":"0123456789abcdef0123456789abcdef","expected_cell":"0103fffe00ff01fe02fdfffc","note":12,"octave":7}}
+```
+
+These hex values are **placeholders**, not values to use against a real document. A write never performs an automatic preview/read, reserves a cell, or repairs credentials. The result retains the native envelope and strict `changed` boolean; `before` and `after` are decoded objects of the same shape as `cell` above, including `raw`. Python validates identity/address equality, `before == expected_cell`, the exact requested pitch in `after`, all ten remaining raw bytes unchanged, and `changed == (before != after)` before reporting success. Unexpected native fields are filtered out, never exposed. There are no document paths/titles, configuration contents or raw subprocess diagnostics in MCP results.
+
+The probe uses the same fixed positional grammar and bounds:
+
+```sh
+python3 tools/agent_bridge_probe.py edit_context 0 0 0 0
+```
+
+For an explicitly authorized fixture/disposable-module write only, `python3 tools/agent_bridge_probe.py set_pitch TRACK CHANNEL PATTERN ROW DOCUMENT_ID EXPECTED_CELL NOTE OCTAVE` accepts the values just read. It returns the **native** raw-hex schema below, not the MCP decoded schema. See `--help`. Credentials remain environment/config-only, never positional. `--port`, default `status`, existing verbs, exit codes, non-shell fixed subprocess argv, 256-byte requests, 2048-byte ASCII replies, three-second socket timeout and four-second adapter deadline remain bounded. The adapter exposes no listener and uses the existing config/probe transport.
+
+### Errors: rejection versus unknown outcome
+
+- Invalid new-tool arguments are local: `Invalid pitch arguments (local; not sent); use the explicit bounded address, lowercase hex identity/cell and note/octave.` Missing/unsafe config or invalid environment credentials on a write are prefixed `Pitch edit not sent.` They never dispatch a request. Config loading remains lazy on each valid call; discovery works with no config.
+- A well-formed native `{"ok":false,"error":"CODE"}` for a known pre-mutation rejection maps to `Pitch edit rejected: CODE; no changes made.` Known codes are the table below except `outcome_unknown`. The error envelope must have exactly those two fields. Unknown codes or malformed envelopes never prove rejection.
+- **Every could-have-applied failure** (timeout, lost/truncated/oversized/non-ASCII/malformed reply, address/identity/result mismatch, post-apply error or native `outcome_unknown`) returns exactly: **`Pitch edit outcome unknown. Re-read the cell and inspect native history; do not retry automatically.`** SDK tool-execution errors prepend `Error executing tool dnft_set_pitch: `.
+- No write is automatically retried, read back for recovery, or inferred successful from later observations. Explicit re-reading is for human inspection only. Original read tools retain their existing unavailable/error messages.
+
+The MCP/client environment is **not native permission**. Python never interprets a caller's flag as native enablement; the launcher's tracker-only copy controls startup permission. Every credential holder can still write when that gate is enabled.
 
 ## Wire contract, protocol 1
 
@@ -62,7 +114,7 @@ TOKEN\tset_pitch TRACK CHANNEL PATTERN ROW DOCUMENT_ID EXPECTED_CELL NOTE OCTAVE
 - Native valid address maxima are track 63, channel 27, pattern 255, row 255; actual document counts can be smaller. NOTE is 1–12 (C–B), OCTAVE 0–7. New pitch bounds and tonal-target rules are checked after syntax/authentication.
 - At the longest 128-character token, the largest valid request is **216 bytes** including tab/LF: `128+1+9+8+2+2+3+3+32+24+2+1+1`. Even using five digits in all six decimal positions, the syntactic envelope is **233 bytes**, below the proposed 249-byte envelope and existing 256-byte ceiling.
 
-Illustrative command bodies only (not executable probe/MCP examples):
+Illustrative native command bodies (the bounded probe now accepts these verbs too):
 
 ```text
 edit_context 0 0 0 0
@@ -124,7 +176,7 @@ Track addition/removal/reordering, channel rebinding/replacement/swapping and pa
 
 The new Action captures the document and exact pattern address plus complete before/after notes. All seven required virtuals are implemented; navigation-state methods are no-ops. Undo/redo use direct `ReadPatternNote`/`SetDataAtPattern` access and `UPDATE_PATTERN`, never `ReplaceNote`, selection-dependent note actions, frame lookup, cursor changes or `SelectTrack`.
 
-- Existing native global history is **64 entries**, not remote selective rollback. New edits truncate redo.
+- Use native **Ctrl+Z** for ordinary undo. Existing native global history is **64 entries**, not remote selective rollback. New edits truncate redo.
 - Native `SelectTrack` **always resets undo, including selection of the same track**. No cross-track-switch history persistence is promised. An explicit edit to a nonselected track does not itself select it.
 - Structural target changes must not silently retarget an action. A small shared UI-thread liveness token counts agent-action lifetimes, including redo entries. Structural changes mark it stale only when agent actions exist. Before AddAction/pop/execute, the frame clears affected history; stale undo returns **before** the old modified-flag bookkeeping. History inspection/menu paths do not expose stale actions as available.
 - Destructors only decrement shared token state. They never call a destroyed document/frame. The frame retains the token across document destruction/replacement. No-agent structural history behavior remains unchanged. This lazy invalidation avoids unsafe callbacks or deleting an action while another action is executing.
@@ -170,4 +222,39 @@ git diff --check
 
 Launcher RED evidence separately observed inherited `1` reaching the tracker on a normal launch and the CLI rejecting the not-yet-implemented explicit flag. Post-implementation fixture corrections replaced inherited output pipes with temporary files (so detached-editor liveness is observable at client exit), and used an immediate-exit Wine fixture for config reuse rather than rebinding a recently used TCP port. Neither correction changes production lifecycle or proves native write execution. This suite is permission/environment evidence, not native MFC or actual Wine acceptance.
 
-Parent-owned follow-up: baseline compatibility differential, independent static review, integrated suites, native Windows build and separately authorized disposable-module undo/load acceptance. No native build, Wine/live edit, user-module mutation, commit or publishing is claimed by this unit.
+### Probe/MCP verification (T3)
+
+`tests/test_dnft_mcp_pitch.py` uses official SDK stdio and reuses the native fixture build helpers without importing its test class into discovery. It builds production TCP/edit core and production History (temporary PCH-stripped `Action.cpp`); document/actions remain synthetic, **not MFC execution**. SDK results prove raw-byte preservation, full-cell/identity conflicts, native disabled/applicability/busy/unloaded/allocation errors, shared/unreferenced patterns, no-op redo preservation, strict input/reply validation (including duplicate JSON keys), annotations, safe filtering, lazy private fixture config/direct environment and wrong credentials. A loopback fault proxy forwards each write to that fixture before dropping/corrupting its reply or substituting `outcome_unknown`; public `writes` counters and proxy send counts prove exactly one dispatch per call for lost, malformed, truncated, `outcome_unknown`, identity/result mismatch, timeout, duplicate-field, oversized and non-ASCII replies. No real tracker is edited.
+
+RED chronology: the initial eight-test MCP run failed with seven SDK-wrapped assertion errors and one probe-help failure: missing context/tool discovery masked deeper behavior checks. Separate direct-write/argument tests then observed two `Unknown tool: dnft_set_pitch` failures without a context dependency. These are unavailable-tool REDs, **not per-rule REDs for deeper validation, success/no-op/conflict/disabled/unknown handling**. The native per-rule RED chronology gap above remains; new MCP tests do not repair past native proof. The first implementation run passed nine of ten tests; one discovery expectation omitted SDK's `title:null` annotation field and was corrected.
+
+```sh
+artifacts/mcp-venv/bin/python -m unittest discover -s tests -p 'test_dnft_mcp_pitch.py' -v
+artifacts/mcp-venv/bin/python -m unittest discover -s tests -p 'test_dnft_mcp.py' -v
+artifacts/mcp-venv/bin/python -m unittest discover -s tests -p 'test_dnft_mcp_inspection.py' -v
+python3 -m unittest discover -s tests -p 'test_local_agent_bridge.py' -v
+git diff --check
+bash -n PROBAR-MCP.sh
+```
+
+Observed delegated GREEN: pitch MCP **11 tests** (final run 53.726 s), original MCP **10**, inspection MCP **10**, transport **11**; all exit 0. No adapter stderr was emitted in SDK sessions. `git diff --check` and `bash -n PROBAR-MCP.sh` are part of the final structural checks. This evidence does not establish MFC execution.
+
+A worker-authored, OS-temporary differential extracted only Python adapter/probe/config/inspection files from `ebdd84b6` and compared them with this implementation through official SDK clients and production portable musical/instrument/transport hosts. Valid, absent, stale and invalid direct-environment credentials matched: **88 public tool calls** (all original eleven tools plus edit-style extras rejected on each), **44 original schemas/annotations**, canonical client stdout, empty stderr and exit 0. No history-dependent differential is committed as a test; scratch was automatically cleaned. This is worker compatibility evidence, not independent review or native UI proof.
+
+The delegated adapter work did not run a native build, Wine/live edit, mutate a user module or publish anything. Parent-owned local commits and verification are recorded in `odd/tasks/controlled-mcp-pitch.md`.
+
+### Parent integration and independent static reviews
+
+The parent ran the complete working-tree suite:
+
+```sh
+artifacts/mcp-venv/bin/python -m unittest discover -s tests -p 'test_*.py' -v
+git diff --check
+bash -n PROBAR-MCP.sh
+```
+
+All **96 tests passed in 209.955 seconds**; test, whitespace and shell-syntax exit codes were all **0**. This working tree includes the previously authorized launcher-default changes, preserved separately and uncommitted; those changes are not silently included in the pitch-edit work-unit commits.
+
+Independent **static-only** reviews accepted the native implementation after one correction batch (dirty-baseline preservation and identity renewal on pattern repopulation), launcher permission isolation, and MCP adapter. Reviewers executed **zero tests, builds or runtime probes**; their conclusions do not independently reproduce the parent/worker execution results. No retry of the unavailable independent runtime preparation was made.
+
+**Still required and unexecuted:** Windows compilation and separately authorized disposable-module Wine/MFC acceptance, including actual edit/undo/redo, load/replacement, structural conflicts and dirty-baseline behavior. The portable fixture tests and source tripwires do not establish these outcomes. No live tracker/user-module write, push or CI run has been performed for this phase. The documented native/MCP per-rule RED chronology limits remain unchanged.

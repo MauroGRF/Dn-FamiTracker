@@ -67,10 +67,10 @@ class InspectionTests(unittest.IsolatedAsyncioTestCase):
                 response += chunk
         return json.loads(response)
 
-    async def test_discovery_schemas_and_no_editing(self):
+    async def test_discovery_preserves_original_inspection_schemas(self):
         async with self.session(None, None) as client:
             tools = {t.name: t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
-            self.assertEqual(set(tools), set(TOOLS) | {'dnft_ping', 'dnft_status'})
+            self.assertEqual(set(tools), set(TOOLS) | {'dnft_ping', 'dnft_status', 'dnft_edit_context', 'dnft_set_pitch'})
             for name, (_, args) in TOOLS.items():
                 schema = tools[name]['inputSchema']
                 self.assertEqual(set(schema['properties']), set(args))
@@ -152,7 +152,8 @@ class InspectionTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(self.raw(port, 'status'), before)
             self.assertEqual(self.raw(port, 'patch 7'), stored)
             for name in ('dnft_ping', 'dnft_status'):
-                for arguments in ({'slot': 0}, {'sequence_type': 0, 'item_start': 0}, {'wave_index': 0}):
+                for arguments in ({'slot': 0}, {'sequence_type': 0, 'item_start': 0}, {'wave_index': 0},
+                                  {'document_id': 'a'*32, 'expected_cell': '00'*12, 'note': 1, 'octave': 0}):
                     result = await client.call_tool(name, arguments)
                     self.assertTrue(result.is_error)
                     self.assertEqual(result.content[0].text,

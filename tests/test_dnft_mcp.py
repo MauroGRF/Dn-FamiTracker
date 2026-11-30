@@ -95,11 +95,11 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual({tool["name"] for tool in listing["tools"]}, {
                 "dnft_ping", "dnft_status", "dnft_track_context", "dnft_frame_order",
                 "dnft_pattern_rows", "dnft_instruments", "dnft_macro", "dnft_dpcm_map",
-                "dnft_vrc7_patch", "dnft_wave", "dnft_fds_modulation"})
+                "dnft_vrc7_patch", "dnft_wave", "dnft_fds_modulation", "dnft_edit_context", "dnft_set_pitch"})
             for tool in listing["tools"]:
-                self.assertTrue(tool["annotations"]["readOnlyHint"])
+                self.assertEqual(tool["annotations"]["readOnlyHint"], tool['name'] != 'dnft_set_pitch')
                 self.assertFalse(tool["annotations"]["destructiveHint"])
-                self.assertTrue(tool["annotations"]["idempotentHint"])
+                self.assertEqual(tool["annotations"]["idempotentHint"], tool['name'] != 'dnft_set_pitch')
                 self.assertFalse(tool["annotations"]["openWorldHint"])
                 if tool['name'] in ('dnft_ping', 'dnft_status'):
                     self.assertFalse(tool["inputSchema"].get("properties"))
@@ -132,7 +132,7 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory) / 'bridge.json'
             async with self.session('invalid', None, config) as client:
-                self.assertEqual(len((await client.list_tools()).tools), 11)
+                self.assertEqual(len((await client.list_tools()).tools), 13)
                 for contents, mode in [(None, None), ('invalid fixture', 0o600), ('{}', 0o644)]:
                     if contents is not None:
                         config.write_text(contents)

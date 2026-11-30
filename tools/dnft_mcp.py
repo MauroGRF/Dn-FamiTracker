@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only Dn-FamiTracker MCP server over stdio.
+"""Dn-FamiTracker MCP server over stdio: inspection plus opt-in single pitch edit.
 
 Use --config PATH, or DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in its environment.
 Start the bridge-enabled tracker separately; this adapter opens no listening port.
@@ -21,6 +21,7 @@ from mcp.types import CallToolResult, InputRequiredResult, ToolAnnotations
 
 from dnft_bridge_config import ConfigError, bridge_environment, load_config
 from dnft_mcp_inspection import TOOL_OPERATIONS, arguments as validate_arguments, clean_reply
+import dnft_mcp_pitch as pitch
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -46,6 +47,11 @@ class ReadOnlyMCPServer(MCPServer):
                 validate_arguments(TOOL_OPERATIONS[name], arguments)
             except ValueError:
                 raise ToolError("Invalid inspection arguments; use the tool's bounded integer parameters.") from None
+        if name in pitch.TOOL_OPERATIONS:
+            try:
+                pitch.arguments(pitch.TOOL_OPERATIONS[name], arguments)
+            except ValueError:
+                raise ToolError(pitch.INVALID) from None
         return await super().call_tool(name, arguments, context)
 
 
@@ -54,10 +60,18 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                             idempotent_hint=True, open_world_hint=False)
 
 
-def query_bridge(command: str, **parameters: int) -> dict[str, object]:
+def query_bridge(command: str, **parameters: int | str) -> dict[str, object]:
     """Use the existing bounded probe; never expose raw diagnostics or extra fields."""
     positional = []
-    if command in TOOL_OPERATIONS.values():
+    is_pitch = command in pitch.TOOL_OPERATIONS.values()
+    is_write = command == 'set_pitch'
+    unavailable = pitch.UNKNOWN if is_write else UNAVAILABLE
+    if is_pitch:
+        try:
+            positional = [str(value) for value in pitch.arguments(command, parameters)]
+        except ValueError:
+            raise ToolError(pitch.INVALID) from None
+    elif command in TOOL_OPERATIONS.values():
         try:
             positional = [str(value) for value in validate_arguments(command, parameters)]
         except ValueError:
@@ -69,23 +83,31 @@ def query_bridge(command: str, **parameters: int) -> dict[str, object]:
         try:
             env = bridge_environment(load_config(CONFIG), os.environ)
         except ConfigError as error:
-            raise ToolError(str(error)) from None
+            raise ToolError(('Pitch edit not sent. ' if is_write else '') + str(error)) from None
     try:
         result = subprocess.run([sys.executable, str(PROBE), command, *positional],
                                 capture_output=True, text=True, timeout=4, check=False, env=env)
-    except (OSError, subprocess.TimeoutExpired):
-        raise ToolError(UNAVAILABLE) from None
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        raise ToolError(unavailable) from None
     if result.returncode == 2:
-        raise ToolError("Set a valid DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in the MCP server environment.")
+        raise ToolError(('Pitch edit not sent. ' if is_write else '') +
+                        "Set a valid DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in the MCP server environment.")
     try:
         data = json.loads(result.stdout)
-    except (ValueError, TypeError):
-        raise ToolError(UNAVAILABLE) from None
+    except (ValueError, TypeError, RecursionError):
+        raise ToolError(unavailable) from None
     if not isinstance(data, dict):
-        raise ToolError(UNAVAILABLE)
+        raise ToolError(unavailable)
+    if is_write and (result.returncode != 0 or data.get('ok') is not True):
+        raise ToolError(pitch.rejection(data))
     if result.returncode != 0 or data.get("ok") is not True:
         code = data.get("error")
         raise ToolError(ERRORS.get(code, UNAVAILABLE) if isinstance(code, str) else UNAVAILABLE)
+    if is_pitch:
+        try:
+            return pitch.clean_reply(command, parameters, data)
+        except (ValueError, TypeError, RecursionError):
+            raise ToolError(unavailable) from None
     if command in TOOL_OPERATIONS.values():
         try:
             return clean_reply(command, parameters, data)
@@ -194,6 +216,36 @@ def dnft_wave(slot: Slot, wave_index: Slot, item_start: WaveStart) -> dict[str, 
 def dnft_fds_modulation(slot: Slot, item_start: ModStart) -> dict[str, object]:
     """Read 16 of 32 raw FDS modulation entries and settings. Next is item_start; never plays audio."""
     return query_bridge('modulation', slot=slot, item_start=item_start)
+
+
+DocumentID = Annotated[str, Field(pattern=r'^[0-9a-f]{32}$')]
+ExpectedCell = Annotated[str, Field(pattern=r'^[0-9a-f]{24}$')]
+Note = Annotated[int, Field(ge=1, le=12)]
+Octave = Annotated[int, Field(ge=0, le=7)]
+WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                        idempotent_hint=False, open_world_hint=False)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_edit_context(track: Slot, channel: Channel, pattern: ByteIndex, row: ByteIndex) -> dict[str, object]:
+    """Read explicit cell, opaque expected_cell, document identity, all frame references and native write capability.
+
+    Snapshot only, not a reservation. Does not select, allocate or modify a cell.
+    """
+    return query_bridge('edit_context', track=track, channel=channel, pattern=pattern, row=row)
+
+
+@server.tool(annotations=WRITE)
+def dnft_set_pitch(track: Slot, channel: Channel, pattern: ByteIndex, row: ByteIndex,
+                   document_id: DocumentID, expected_cell: ExpectedCell, note: Note, octave: Octave) -> dict[str, object]:
+    """Change one existing tonal pitch with native startup opt-in and full-cell conflict check.
+
+    Preserve instrument, volume and all effects; affects all shared frame references.
+    Reversible in finite native Ctrl+Z history. No automatic preview or retry.
+    Unknown outcome: re-read/inspect native history, never automatically retry.
+    """
+    return query_bridge('set_pitch', track=track, channel=channel, pattern=pattern, row=row,
+                        document_id=document_id, expected_cell=expected_cell, note=note, octave=octave)
 
 
 if __name__ == "__main__":
