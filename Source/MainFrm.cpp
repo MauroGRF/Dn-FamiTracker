@@ -2931,6 +2931,10 @@ bool CMainFrame::AgentHistoryStale() const
 bool CMainFrame::InvalidateAgentHistory()
 {
 	if (!AgentHistoryStale()) return false;
+	// Discarding dirty history loses the saved baseline. Preserve that fact so
+	// undoing a later action cannot mark the remaining changes as saved.
+	auto *doc = dynamic_cast<CFamiTrackerDoc *>(GetActiveDocument());
+	if (doc && doc->IsModified()) doc->SetExceededFlag(true);
 	ResetUndo();
 	return true;
 }

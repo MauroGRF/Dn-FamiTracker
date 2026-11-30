@@ -5159,6 +5159,9 @@ void CFamiTrackerDoc::PopulateUniquePatterns(unsigned int Track)		// // //
 		}
 	}
 
+	// The completed copy replaces and renumbers pattern bindings, even when a
+	// cell happens to retain identical bytes. Invalidate previews before release.
+	RenewAgentIdentity();
 	SAFE_RELEASE(pTrack);
 	m_pTracks[Track] = pNew;
 
