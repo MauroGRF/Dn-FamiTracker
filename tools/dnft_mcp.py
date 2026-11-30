@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Read-only Dn-FamiTracker MCP server over stdio.
 
-Requires DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in its environment.
+Use --config PATH, or DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in its environment.
 Start the bridge-enabled tracker separately; this adapter opens no listening port.
 """
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,9 @@ from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, InputRequiredResult, ToolAnnotations
 
+from dnft_bridge_config import ConfigError, bridge_environment, load_config
+
+CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
 UNAVAILABLE = "Tracker bridge unavailable or returned an invalid reply."
 ERRORS = {
@@ -42,9 +46,15 @@ def query_bridge(command: str) -> dict[str, object]:
     """Use the existing bounded probe; never expose raw diagnostics or extra fields."""
     if command not in ("ping", "status"):
         raise ToolError("Unsupported read-only operation.")
+    env = None
+    if CONFIG is not None:
+        try:
+            env = bridge_environment(load_config(CONFIG), os.environ)
+        except ConfigError as error:
+            raise ToolError(str(error)) from None
     try:
         result = subprocess.run([sys.executable, str(PROBE), command],
-                                capture_output=True, text=True, timeout=4, check=False)
+                                capture_output=True, text=True, timeout=4, check=False, env=env)
     except (OSError, subprocess.TimeoutExpired):
         raise ToolError(UNAVAILABLE) from None
     if result.returncode == 2:
@@ -100,5 +110,7 @@ def dnft_status() -> dict[str, object]:
 
 
 if __name__ == "__main__":
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--config', type=Path, help='private project JSON; read on each tool call')
+    CONFIG = parser.parse_args().config
     server.run(transport="stdio")

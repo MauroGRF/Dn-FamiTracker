@@ -69,7 +69,9 @@ queries for future agent integrations. See [setup, protocol and Wine validation]
 The native bridge is not an MCP server; the modified Windows executable must be built first.
 A separate [read-only MCP stdio adapter](docs/mcp-access.md) exposes connection and
 status tools to local agents without another listening port. Desktop users can
-start a shared tracker/client session with `./PROBAR-MCP.sh`; see the adapter guide.
+start a shared tracker/client session with `./PROBAR-MCP.sh`. It creates/reuses
+private, Git-ignored project credentials so Pi needs no environment exports;
+see the adapter guide for permissions and setup.
 
 ## Program lineage
 

@@ -1,102 +1,59 @@
 ACCESO MCP A DN-FAMITRACKER DESDE PI / GENTLE SHELL
 
-ARRANQUE AUTOMÁTICO (RECOMENDADO)
+ARRANQUE AUTOMÁTICO
 
-Si ya cerraste FamiTracker, está bien: el lanzador lo abre de nuevo.
-Desde una terminal de tu escritorio, en la raíz del proyecto, ejecuta:
+Con FamiTracker cerrado, desde una terminal de tu escritorio en la raíz del
+proyecto, ejecuta:
 
 ./PROBAR-MCP.sh
 
-El lanzador elige un puerto libre, genera un token nuevo solo en memoria,
-abre el tracker, comprueba ping/status a través del MCP y deja una shell
-preparada con esas mismas variables. Desde esa shell inicia Pi/Gentle Shell
-con tu comando habitual. Si lo inicias mediante pi, puedes usar directamente:
+La primera ejecución crea .dnft-private/bridge.json con un puerto libre y un
+token aleatorio. Las siguientes reutilizan los mismos datos: no los sobrescriben
+ni rotan. La carpeta tiene permisos 0700 y el archivo 0600, solo para tu usuario,
+y queda excluido de Git. No compartas su contenido ni pegues el token en el chat.
+
+El lanzador abre el tracker y comprueba ping/status mediante el MCP. Después
+abre una shell para iniciar tu Pi/Gentle Shell habitual. También puedes usar:
 
 ./PROBAR-MCP.sh -- pi
 
-No es necesario copiar ni exportar variables a mano. No se guarda el token.
-La terminal original no cambia de entorno: usa la shell que abre el lanzador.
-Cuando salgas de esa shell o del agente, el tracker seguirá abierto; ciérralo
+Ya no necesitas copiar ni exportar variables: .pi/mcp.json lee el archivo privado,
+sin interpolar DNFT_BRIDGE_PORT ni DNFT_BRIDGE_TOKEN. Puedes iniciar Pi desde otra
+terminal situada en la raíz del proyecto. No es necesario heredar la shell del
+lanzador. El modo manual del adaptador sin --config sigue admitiendo variables.
+
+Cuando salgas de la shell o del agente, el tracker seguirá abierto; ciérralo
 normalmente para no perder cambios. El script no mata instancias existentes.
-Si se agota el tiempo o falla el arranque, revisa/cierra esa instancia antes
-de volver a ejecutar el lanzador. Para opciones: ./PROBAR-MCP.sh --help
+Si falla el arranque, revisa/cierra esa instancia antes de volver a ejecutar.
+Un puerto guardado podría estar ocupado; no se cambia automáticamente.
+Para opciones: ./PROBAR-MCP.sh --help
+--config RUTA selecciona otro archivo privado tanto para el lanzador como su MCP.
 
-No ejecuta /reload ni preaprueba la confianza del proyecto. La sesión actual
-de Pi no adquiere las variables nuevas: usa la que arranques desde el lanzador.
+Si el archivo falta, las herramientas se descubren igualmente, pero al usarlas
+indican que ejecutes el lanzador. Los archivos inválidos, inseguros o enlaces
+simbólicos se rechazan sin mostrar su contenido y sin modificarlos. Revisa sus
+permisos y propietario localmente; no se reparan ni sustituyen automáticamente.
 
-ALTERNATIVA MANUAL
+COMPROBAR EN PI
 
-Archivos preparados:
-- Servidor: tools/dnft_mcp.py
-- Configuración del proyecto: .pi/mcp.json
-- Documentación: docs/mcp-access.md
-- Python del servidor: artifacts/mcp-venv/bin/python
-
-No se guardó el token en la configuración. .pi/mcp.json contiene referencias
-${DNFT_BRIDGE_PORT} y ${DNFT_BRIDGE_TOKEN}, no sus valores.
-
-1. USA LA TERMINAL DEL TRACKER
-
-Usa la misma terminal donde exportaste DNFT_BRIDGE_PORT y DNFT_BRIDGE_TOKEN
-para abrir Dn-FamiTracker. Mantén el programa abierto con su puente activo.
-Si necesitas volver a abrirlo, sigue PRUEBA-WINE.txt primero.
-
-Desde esa terminal:
-
-cd /home/mauro/Escritorio/_projects/grfdevs/Dn-FamiTracker
-
-Comprueba las variables sin mostrar el token:
-
-test -n "$DNFT_BRIDGE_PORT" && test -n "$DNFT_BRIDGE_TOKEN" && echo "Variables disponibles"
-
-Si no aparece "Variables disponibles", no arranques el cliente todavía:
-prepara el tracker y sus variables siguiendo PRUEBA-WINE.txt.
-
-2. INICIA PI / GENTLE SHELL DESDE ESA MISMA TERMINAL
-
-Usa tu comando habitual para iniciar Pi/Gentle Shell desde la raíz del proyecto.
-Si normalmente lo inicias directamente con Pi, el comando es:
-
-pi
-
-Pi debe heredar las variables al arrancar. Una sesión que ya estaba abierta
-antes de exportarlas no las recibe por ejecutar /reload. Tampoco una terminal
-nueva hereda automáticamente las variables exportadas en otra ventana.
-
-Si aparece una solicitud de confianza del proyecto, revisa .pi/mcp.json y
-responde tú en la interfaz. No se modificó ni preaprobó la confianza.
-
-3. COMPRUEBA LA CONEXIÓN EN PI
-
-Dentro de Pi:
-
-/mcp
-
-Debe aparecer el servidor dn-famitracker con dos herramientas:
-- dnft_ping
-- dnft_status
-
-Si la sesión ya arrancó con las variables correctas pero cambió la configuración,
-puedes recargarla con:
+Si Pi ya estaba abierto, recarga la configuración del proyecto:
 
 /reload
+/mcp
 
-Después pide al agente:
+Revisa tú cualquier solicitud nativa de confianza del proyecto. No se preaprueba.
+Debe aparecer dn-famitracker con dnft_ping y dnft_status mediante codemode.
+Después pide:
 
 Usa el MCP de Dn-FamiTracker para comprobar la conexión y consultar el estado del módulo abierto.
 
-Las herramientas se exponen mediante codemode, no como comandos de chat.
-El agente puede descubrirlas como mcp__dn_famitracker__dnft_ping y
-mcp__dn_famitracker__dnft_status.
-
 LIMITACIONES
 
-Este acceso solo consulta conexión y estado. No edita notas ni instrumentos.
-El adaptador no abre otro puerto ni ejecuta órdenes elegidas por el agente.
-No se modificó tu configuración global ni se guardó ninguna credencial.
-La conexión de un cliente Pi al editor real aún debe confirmarse en tu escritorio.
-Las 26 pruebas del adaptador, puente y lanzador pasaron aquí, con Wine simulado
-y puente/SDK reales; no equivalen a una prueba gráfica en tu escritorio.
-La ejecución del verificador independiente del adaptador no pudo prepararse
-por una limitación con submódulos del entorno.
-No compartas el token ni lo pegues en el chat.
+Solo consulta conexión y estado; no edita notas ni instrumentos. El adaptador no
+abre otro puerto ni ejecuta órdenes elegidas por el agente. No se modifica la
+configuración global. El archivo y los entornos de procesos son accesibles por
+tu propia cuenta: no protegen frente a otros programas de ese usuario.
+Las pruebas usan Wine simulado con puente y SDK reales; no equivalen a verificar
+este cambio con tu escritorio/Pi. La preparación de la ejecución del verificador
+independiente sigue bloqueada por una limitación con submódulos del entorno.
+Más información: docs/mcp-access.md

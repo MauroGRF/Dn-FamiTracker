@@ -2,12 +2,12 @@
   "mcpServers": {
     "dn-famitracker": {
       "command": "./artifacts/mcp-venv/bin/python",
-      "args": ["tools/dnft_mcp.py"],
+      "args": [
+        "tools/dnft_mcp.py",
+        "--config",
+        ".dnft-private/bridge.json"
+      ],
       "cwd": ".",
-      "env": {
-        "DNFT_BRIDGE_PORT": "${DNFT_BRIDGE_PORT}",
-        "DNFT_BRIDGE_TOKEN": "${DNFT_BRIDGE_TOKEN}"
-      },
       "timeout": 10,
       "exposure": "codemode",
       "description": "Read-only connection and document status queries for the local Dn-FamiTracker bridge."

@@ -1,4 +1,4 @@
-"""Start tracker and MCP with one fresh DNFT_BRIDGE_TOKEN, kept only in memory.
+"""Start tracker and MCP with a persistent private DNFT_BRIDGE_TOKEN.
 
 Without a command after --, opens an interactive shell for your usual Pi/Gentle
 Shell command. Closing that shell/client does not close or kill the tracker.
@@ -10,19 +10,20 @@ import math
 import os
 from pathlib import Path
 import shutil
-import socket
 import subprocess
 import sys
 import time
 
+from dnft_bridge_config import DEFAULT_CONFIG, ConfigError, bridge_environment, load_config
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
-async def check_mcp(env):
+async def check_mcp(env, config):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
-    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "tools/dnft_mcp.py")],
+    params = StdioServerParameters(command=sys.executable, args=[str(ROOT / "tools/dnft_mcp.py"), '--config', str(config)],
                                    env=env, cwd=str(ROOT))
     async with asyncio.timeout(20):
         async with stdio_client(params) as (read, write):
@@ -66,6 +67,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tracker", type=Path, default=ROOT / "artifacts/local-agent-bridge/8e778b46/app/Dn-FamiTracker.exe",
                         help="bridge-enabled Windows executable (default: downloaded x64 Release)")
+    parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG,
+                        help='private JSON to create once/reuse (default: project .dnft-private/bridge.json)')
     parser.add_argument("--wine", default="wine", help="Wine executable (default: wine on PATH)")
     parser.add_argument("--startup-timeout", type=float, default=60,
                         help="seconds to wait for the tracker bridge, 1-300 (default: 60)")
@@ -90,13 +93,14 @@ def main():
     wine = os.path.abspath(wine)
     command[0] = os.path.abspath(client)
 
-    env = dict(os.environ)
-    with socket.socket() as reserve:
-        reserve.bind(("127.0.0.1", 0))
-        port = reserve.getsockname()[1]
-    env.update(DNFT_BRIDGE_PORT=str(port), DNFT_BRIDGE_TOKEN=os.urandom(32).hex(),
-               WINEARCH="win64", WINEPREFIX=str(ROOT / "artifacts/local-agent-bridge/8e778b46/wine-prefix"))
-    print("Starting tracker with a fresh local session.", flush=True)
+    config = Path(os.path.abspath(args.config))
+    try:
+        env = bridge_environment(load_config(config, create=True), os.environ)
+    except ConfigError as error:
+        print(str(error), file=sys.stderr)
+        return 2
+    env.update(WINEARCH="win64", WINEPREFIX=str(ROOT / "artifacts/local-agent-bridge/8e778b46/wine-prefix"))
+    print("Starting tracker with private local configuration.", flush=True)
     try:
         # Detach its process group: Ctrl+C in the agent must not kill the editor.
         process = subprocess.Popen([wine, str(tracker)], cwd=ROOT, env=env,
@@ -107,12 +111,12 @@ def main():
     if not wait_for_bridge(process, env, args.startup_timeout):
         return 1  # Leave the editor untouched; never kill potentially unsaved work.
     try:
-        asyncio.run(check_mcp(env))
+        asyncio.run(check_mcp(env, config))
     except Exception:
         print("MCP self-check failed. Close the tracker normally before trying again; no client was started.",
               file=sys.stderr)
         return 1
-    print("Session ready. No token was saved.", flush=True)
+    print("Session ready. Private configuration reused on future launches.", flush=True)
     print("Tracker stays open when this client/shell exits; close it normally.", flush=True)
     # A user-selected argv, not a shell string supplied through an MCP tool.
     os.chdir(ROOT)

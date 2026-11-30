@@ -23,9 +23,9 @@ Use an existing environment rather than recreating it if this installation has a
 
 ## Start the tracker and connect your agent
 
-1. Start the bridge-enabled Windows executable under Wine, as described in [the bridge guide](local-agent-bridge.md).
-2. Keep `DNFT_BRIDGE_PORT` and `DNFT_BRIDGE_TOKEN` available in the terminal environment. The token must be the same one used to start the tracker. Do not put it in a prompt, a tool argument, a command-line argument, or a committed configuration file.
-3. Configure your MCP client to launch the adapter using the virtualenv interpreter and to pass those two environment variables to its server subprocess.
+1. With the tracker closed, run `./PROBAR-MCP.sh` from a desktop terminal.
+2. The launcher creates `.dnft-private/bridge.json` once, then reuses its port and token. The directory is mode `0700`, the file `0600`, owned by your user and excluded from Git. No token is printed.
+3. Start Pi/Gentle Shell from the repository root. Its project MCP configuration reads the same file; no environment exports or credential interpolation are needed.
 
 For clients using an `mcpServers` configuration, this is the process definition (replace both absolute paths):
 
@@ -34,13 +34,13 @@ For clients using an `mcpServers` configuration, this is the process definition 
   "mcpServers": {
     "dn-famitracker": {
       "command": "/absolute/path/to/Dn-FamiTracker/artifacts/mcp-venv/bin/python",
-      "args": ["/absolute/path/to/Dn-FamiTracker/tools/dnft_mcp.py"]
+      "args": ["/absolute/path/to/Dn-FamiTracker/tools/dnft_mcp.py", "--config", "/absolute/path/to/Dn-FamiTracker/.dnft-private/bridge.json"]
     }
   }
 }
 ```
 
-**Environment forwarding is client-specific.** Some clients inherit the launching terminal's environment; others deliberately filter it and need explicit secure environment configuration. The JSON above does not inject the two variables by itself. Use your client's environment/secret mechanism; do not assume `${env:...}` interpolation is supported universally. No user-level MCP client configuration is changed by this project.
+`--config PATH` selects a private configuration, read anew on every tool call, overriding inherited bridge variables. Without `--config`, the adapter retains its original direct-environment mode using `DNFT_BRIDGE_PORT` and `DNFT_BRIDGE_TOKEN` as described in [the bridge guide](local-agent-bridge.md). No user-level MCP client configuration is changed. Never put credentials in prompts, tool arguments, command-line arguments or committed files.
 
 Once connected, ask the agent to call `dnft_ping`, then `dnft_status`. Example request: “Read the configuration of the module currently open in Dn-FamiTracker.” The status exposes loaded/modified state, zero-based selected track, track/channel counts, raw tempo/speed, pattern length and frame count. It does not expose song paths or titles.
 
@@ -54,26 +54,26 @@ With the tracker closed, run from your desktop terminal:
 ./PROBAR-MCP.sh
 ```
 
-The executable wrapper locates the project virtualenv even when invoked from another directory. Its coordinator chooses a free loopback port and fresh in-memory token, starts the downloaded tracker in the project Wine prefix, waits up to 60 seconds for the bridge, then calls both tools through a real MCP stdio session. On success it opens an interactive `$SHELL` at the repository root with the same environment. Start your usual Pi/Gentle Shell command there, or pass a client explicitly:
+The executable wrapper locates the project virtualenv even when invoked from another directory. Its coordinator creates/reuses the private configuration (free loopback port and OS-random token on first creation), starts the downloaded tracker in the project Wine prefix, waits up to 60 seconds for the bridge, then calls both tools through a real MCP stdio session. On success it opens an interactive `$SHELL` at the repository root with the same environment. Start your usual Pi/Gentle Shell command there, or pass a client explicitly:
 
 ```sh
 ./PROBAR-MCP.sh -- pi
 ./PROBAR-MCP.sh --help
 ```
 
-No command string is evaluated. Wine runs in a separate process group so Ctrl+C in the client does not kill the editor. The launcher never kills existing instances or the tracker it starts; on exit/failure, close that editor normally before another launch. The original parent terminal cannot receive exported variables from a child process: use the prepared shell, not an older Pi window.
+No command string is evaluated. Wine runs in a separate process group so Ctrl+C in the client does not kill the editor. The launcher never kills existing instances or the tracker it starts; on exit/failure, close that editor normally before another launch. Configured MCP does not require inheriting that shell's variables. An already running Pi session may need `/reload` to load the updated project configuration.
 
-`--tracker PATH` selects another bridge-enabled build, `--wine PATH` selects the Wine executable, and `--startup-timeout SECONDS` accepts 1–300 seconds. No binaries/dependencies are installed automatically. No token file, global settings or trust override is created. The local account can still inspect process environments; this is not isolation from that account.
+`--tracker PATH` selects another bridge-enabled build, `--wine PATH` selects the Wine executable, and `--startup-timeout SECONDS` accepts 1–300 seconds. `--config PATH` selects the same private file for the launcher and its MCP self-check. No binaries/dependencies are installed automatically; no global settings or trust override is created. The local account can inspect the private file and process environments; this is not isolation from that account.
+
+Configuration schema is exactly `port` (integer 1024–65535) and `token` (32–128 lowercase hexadecimal characters; generated tokens have 64). Existing files are never overwritten or rotated, including invalid/insecure files. Symlinks, wrong owner/modes, nonregular files, duplicate/extra keys, malformed or oversized JSON fail closed with a fixed error. Publication is exclusive and atomic; concurrent launches reuse the winner. A stored port can become occupied: close the tracker normally and investigate, rather than expecting automatic credential rotation. Do not share or commit this file. If setup fails, inspect ownership/permissions locally without pasting contents; the launcher does not repair or replace files automatically.
 
 Launcher tests use a fake Wine process running the real portable bridge, the real MCP SDK and a fixture client. They prove process/environment handoff and failure behavior, not real desktop/Wine rendering. Actual launcher-to-Pi use remains a desktop integration check.
 
 ## Pi / Gentle Shell project setup
 
-This project includes `.pi/mcp.json` for Pi's built-in MCP support. It uses the local virtualenv, `codemode` exposure and `${DNFT_BRIDGE_PORT}` / `${DNFT_BRIDGE_TOKEN}` environment references, not credential values. Start Pi from the **repository root** so the relative command/argument paths resolve correctly.
+This project includes `.pi/mcp.json` using the local virtualenv, `codemode` exposure and `--config .dnft-private/bridge.json`, with no credential environment references. Start Pi from the **repository root** so relative paths resolve correctly. Initialization and tool listing work before the private file exists; a tool call safely asks you to run the launcher. Later calls reread the file without restarting MCP.
 
-Launch Pi/Gentle Shell from the terminal that has the tracker session's variables. A running Pi process cannot inherit variables exported later in another terminal; `/reload` reloads files, not that other terminal's environment. Review and answer any native project-trust prompt yourself. Inside the correctly initialized session, use `/mcp` to inspect `dn-famitracker`; `/reload` applies subsequent configuration changes.
-
-Plain-text desktop instructions are also available in [ACCESO-MCP.txt](../ACCESO-MCP.txt). Project registration does not prove an active connection to your live editor; the client must be started with the right environment first.
+Review and answer any native project-trust prompt yourself. Use `/reload` for updated project configuration, then `/mcp` to inspect `dn-famitracker`. Plain-text instructions are in [ACCESO-MCP.txt](../ACCESO-MCP.txt). Registration is not proof of a live editor connection.
 
 ## Failure behavior and safety
 

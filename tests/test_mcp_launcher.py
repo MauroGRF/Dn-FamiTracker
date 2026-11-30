@@ -89,7 +89,8 @@ os.execv(sys.argv[1], [sys.argv[1]])
             client_command = ["client-fixture", "argument with spaces", "--literal"]
         with tempfile.TemporaryFile(mode="w+") as out, tempfile.TemporaryFile(mode="w+") as err:
             process = subprocess.Popen([str(LAUNCHER), "--wine", wine_command, "--tracker", self.host,
-                                        "--startup-timeout", "2", "--", *client_command],
+                                        "--startup-timeout", "2", "--config", str(self.directory / 'private/bridge.json'),
+                                        "--", *client_command],
                                        cwd=self.directory, env=env, stdout=out, stderr=err)
             self.addCleanup(self.stop_launcher, process)
             code = process.wait(timeout=25)
@@ -106,16 +107,27 @@ os.execv(sys.argv[1], [sys.argv[1]])
     def test_session_environment_and_mcp(self):
         code, stdout, stderr = self.run_launcher()
         expected = (
-            "Starting tracker with a fresh local session.\n"
+            "Starting tracker with private local configuration.\n"
             'MCP dnft_ping: {"ok": true, "protocol": 1, "reply": "pong"}\n'
             'MCP dnft_status: {"ok": true, "protocol": 1, "loaded": false}\n'
-            "Session ready. No token was saved.\n"
+            "Session ready. Private configuration reused on future launches.\n"
             "Tracker stays open when this client/shell exits; close it normally.\n"
             "AGENT_ENV_OK\n"
         )
         self.assertEqual((code, stdout, stderr), (0, expected, ""))
         self.assertTrue(self.pidfile.is_file())
         os.kill(int(self.pidfile.read_text()), 0)  # The launcher did not kill the tracker.
+
+    def test_persistent_configuration(self):
+        first = self.run_launcher(mode="exit")
+        path = self.directory / 'private/bridge.json'
+        self.assertTrue(path.is_file(), first)
+        before = path.read_bytes()
+        second = self.run_launcher(mode="exit")
+        self.assertEqual((first, second), (first, first))
+        self.assertEqual(path.read_bytes(), before)
+        import json
+        self.assertNotIn(json.loads(before)['token'], first[1] + first[2])
 
     def test_caller_paths_explicit_relative(self):
         code, stdout, stderr = self.run_launcher(command_style="relative")
@@ -129,15 +141,27 @@ os.execv(sys.argv[1], [sys.argv[1]])
 
     def test_wine_exit_does_not_start_agent(self):
         code, stdout, stderr = self.run_launcher(mode="exit")
-        self.assertEqual((code, stdout), (1, "Starting tracker with a fresh local session.\n"))
+        self.assertEqual((code, stdout), (1, "Starting tracker with private local configuration.\n"))
         self.assertEqual(stderr, "Tracker exited before its bridge was ready (exit 7). If another instance is open, close it normally before retrying.\n")
         self.assertNotIn("AGENT_ENV_OK", stdout)
 
     def test_timeout_does_not_kill_tracker(self):
         code, stdout, stderr = self.run_launcher(mode="idle")
-        self.assertEqual((code, stdout), (1, "Starting tracker with a fresh local session.\n"))
+        self.assertEqual((code, stdout), (1, "Starting tracker with private local configuration.\n"))
         self.assertEqual(stderr, "Tracker bridge was not ready within 2 seconds. Close this tracker normally before trying again.\n")
         os.kill(int(self.pidfile.read_text()), 0)
+
+    def test_unsafe_config_does_not_start_tracker(self):
+        private = self.directory / 'private'
+        private.mkdir(mode=0o700)
+        config = private / 'bridge.json'
+        config.write_text('invalid fixture')
+        config.chmod(0o600)
+        code, stdout, stderr = self.run_launcher()
+        self.assertEqual((code, stdout), (2, ''))
+        self.assertEqual(stderr, 'Private bridge configuration unavailable or unsafe. Run PROBAR-MCP.sh; check private file ownership and permissions.\n')
+        self.assertEqual(config.read_text(), 'invalid fixture')
+        self.assertFalse(self.pidfile.exists())
 
     def test_desktop_required(self):
         code, stdout, stderr = self.run_launcher(display=False)

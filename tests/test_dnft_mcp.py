@@ -57,12 +57,15 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
         process.communicate(timeout=3)
 
     @contextlib.asynccontextmanager
-    async def session(self, port, token=TOKEN):
-        env = dict(os.environ, DNFT_BRIDGE_PORT=str(port))
+    async def session(self, port, token=TOKEN, config=None):
+        env = dict(os.environ)
+        env.pop('DNFT_BRIDGE_PORT', None)
+        if port is not None:
+            env['DNFT_BRIDGE_PORT'] = str(port)
         env.pop("DNFT_BRIDGE_TOKEN", None)
         if token is not None:
             env["DNFT_BRIDGE_TOKEN"] = token
-        params = StdioServerParameters(command=sys.executable, args=[str(ADAPTER)],
+        params = StdioServerParameters(command=sys.executable, args=[str(ADAPTER)] + (["--config", str(config)] if config else []),
                                        env=env, cwd=self.scratch.name)
         with tempfile.TemporaryFile(mode="w+") as errors:
             async with stdio_client(params, errlog=errors) as (read, write):
@@ -104,6 +107,42 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(result.is_error)
                 self.assertEqual(result.structured_content, expected)
                 self.assertEqual(json.loads(result.content[0].text), expected)
+
+    async def test_private_config_without_environment_dependency(self):
+        with tempfile.TemporaryDirectory() as directory:
+            private = Path(directory) / 'private'
+            private.mkdir(mode=0o700)
+            config = private / 'bridge.json'
+            port = self.available_port()
+            config.write_text(json.dumps({'port': port, 'token': TOKEN}))
+            config.chmod(0o600)
+            before = config.read_bytes()
+            self.start_bridge(port)
+            for token in (None, 'stale'):
+                async with self.session(None if token is None else 'invalid', token, config) as client:
+                    result = await client.call_tool('dnft_ping', {})
+                    self.assertEqual(result.structured_content, {'ok': True, 'protocol': 1, 'reply': 'pong'})
+            self.assertEqual(config.read_bytes(), before)
+
+    async def test_private_config_safe_errors_and_late_creation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'bridge.json'
+            async with self.session('invalid', None, config) as client:
+                self.assertEqual(len((await client.list_tools()).tools), 2)
+                for contents, mode in [(None, None), ('invalid fixture', 0o600), ('{}', 0o644)]:
+                    if contents is not None:
+                        config.write_text(contents)
+                        config.chmod(mode)
+                    result = await client.call_tool('dnft_ping', {})
+                    self.assertTrue(result.is_error)
+                    self.assertEqual(result.content[0].text, 'Error executing tool dnft_ping: Private bridge configuration unavailable or unsafe. Run PROBAR-MCP.sh; check private file ownership and permissions.')
+                    self.assertEqual(config.read_text() if config.exists() else None, contents)
+                port = self.available_port()
+                self.start_bridge(port)
+                config.write_text(json.dumps({'port': port, 'token': TOKEN}))
+                config.chmod(0o600)
+                result = await client.call_tool('dnft_status', {})
+                self.assertEqual(result.structured_content, {'ok': True, 'protocol': 1, 'loaded': False})
 
     async def test_status_snapshot(self):
         port = self.available_port()
