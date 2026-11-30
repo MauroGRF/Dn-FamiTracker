@@ -1,0 +1,46 @@
+PRUEBA DE DN-FAMITRACKER Y PUENTE LOCAL EN LINUX
+
+Ejecuta estos comandos en una terminal de tu escritorio.
+Se usará un entorno Wine separado dentro del proyecto.
+El token se genera solo en la terminal: no se escribe en este archivo.
+
+1. ABRIR EL TRACKER CON EL PUENTE ACTIVADO
+
+cd /home/mauro/Escritorio/_projects/grfdevs/Dn-FamiTracker
+
+export WINEARCH=win64
+export WINEPREFIX="$PWD/artifacts/local-agent-bridge/8e778b46/wine-prefix"
+export DNFT_BRIDGE_PORT=32123
+export DNFT_BRIDGE_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+
+wine "$PWD/artifacts/local-agent-bridge/8e778b46/app/Dn-FamiTracker.exe" &
+
+Espera a que aparezca el editor y termina cualquier diálogo inicial.
+La primera apertura puede tardar mientras Wine prepara el entorno.
+
+2. CONSULTAR EL PUENTE DESDE LA MISMA TERMINAL
+
+Es importante usar la misma terminal porque allí están el puerto y el token.
+
+python3 tools/agent_bridge_probe.py ping
+python3 tools/agent_bridge_probe.py status
+
+Respuesta esperada de ping:
+
+{"ok":true,"protocol":1,"reply":"pong"}
+
+La respuesta de status será un JSON con el estado del documento.
+
+3. COMPROBAR UN MÓDULO REAL
+
+Desde el editor, abre un ejemplo de esta carpeta:
+
+/home/mauro/Escritorio/_projects/grfdevs/Dn-FamiTracker/artifacts/local-agent-bridge/8e778b46/app/demo/
+
+Reproduce el módulo y vuelve a ejecutar en la misma terminal:
+
+python3 tools/agent_bridge_probe.py status
+
+Comparte las salidas de ping y status y confirma si abre y reproduce audio.
+No compartas el token.
+Si Wine falla, comparte el error antes de instalar o cambiar dependencias.
