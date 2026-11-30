@@ -42,15 +42,30 @@ Si Pi ya estaba abierto, recarga la configuración del proyecto:
 /mcp
 
 Revisa tú cualquier solicitud nativa de confianza del proyecto. No se preaprueba.
-Debe aparecer dn-famitracker con dnft_ping y dnft_status mediante codemode.
+Debe aparecer dn-famitracker con dnft_ping y dnft_status mediante codemode,
+además de nueve consultas: dnft_track_context, dnft_frame_order,
+dnft_pattern_rows, dnft_instruments, dnft_macro, dnft_dpcm_map,
+dnft_vrc7_patch, dnft_wave y dnft_fds_modulation.
 Después pide:
 
 Usa el MCP de Dn-FamiTracker para comprobar la conexión y consultar el estado del módulo abierto.
 
 LIMITACIONES
 
-Solo consulta conexión y estado; no edita notas ni instrumentos. El adaptador no
-abre otro puerto ni ejecuta órdenes elegidas por el agente. No se modifica la
+Las consultas musicales requieren recompilar el ejecutable nativo con el puente
+nuevo; actualizar Python no añade esas capacidades al ejecutable antiguo.
+La compilación nativa y la comprobación nueva con Wine siguen pendientes.
+Consulta patrones, notas/efectos e instrumentos (nombres completos, macros,
+mapas DPCM, registros VRC7, ondas FDS/N163 y modulación FDS). No edita ni
+reproduce/exporta audio. Los índices empiezan en cero; sigue next como siguiente
+inicio de página, manteniendo los otros argumentos; null indica el final.
+Los valores son nativos sin normalizar: nota 13=release, 14=halt, 15=echo;
+instrumento 64=ninguno, 255=hold; volumen 16=ninguno; loop/release de macro
+4294967295=sin definir. No se leen títulos, comentarios ni rutas de canciones.
+Los nombres de instrumentos se convierten con CP_ACP como en el editor, sin
+truncar ni normalizar. Los argumentos, límites y errores están en la guía.
+El adaptador no abre otro puerto ni ejecuta órdenes elegidas por el agente.
+No se modifica la
 configuración global. El archivo y los entornos de procesos son accesibles por
 tu propia cuenta: no protegen frente a otros programas de ese usuario.
 Las pruebas usan Wine simulado con puente y SDK reales; no equivalen a verificar

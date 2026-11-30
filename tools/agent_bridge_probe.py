@@ -7,14 +7,31 @@ import re
 import socket
 import sys
 
+from dnft_mcp_inspection import OPERATIONS, arguments
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", nargs="?", choices=("ping", "status"), default="status",
+    grammar = '; '.join(command + ' ' + ' '.join(f'{key}[0-{maximum}]' for key, maximum in fields)
+                        for command, fields in OPERATIONS.items())
+    parser.epilog = 'Inspection positional arguments (zero-based): ' + grammar + '. Follow reply next; null ends paging.'
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS), default="status",
                         help="read-only query (default: status)")
+    parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
                         help="local port; defaults to DNFT_BRIDGE_PORT")
     args = parser.parse_args()
+    if args.command in OPERATIONS:
+        fields = OPERATIONS[args.command]
+        try:
+            if len(args.parameters) != len(fields) or any(not re.fullmatch(r'0|[1-9][0-9]{0,4}', value) for value in args.parameters):
+                raise ValueError()
+            arguments(args.command, {key: int(value) for (key, _), value in zip(fields, args.parameters)})
+        except ValueError:
+            parser.error('invalid inspection arguments; see --help for bounded decimal indices')
+    elif args.parameters:
+        parser.error('ping/status accept no positional parameters')
+    command = ' '.join([args.command, *args.parameters])
     try:
         port = args.port if args.port is not None else int(os.environ.get("DNFT_BRIDGE_PORT", ""))
     except ValueError:
@@ -26,7 +43,7 @@ def main():
         parser.error("DNFT_BRIDGE_TOKEN must contain 32-128 lowercase hexadecimal characters")
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=3) as connection:
-            connection.sendall(f"{token}\t{args.command}\n".encode("ascii"))
+            connection.sendall(f"{token}\t{command}\n".encode("ascii"))
             response = b""
             while True:
                 chunk = connection.recv(2049 - len(response))

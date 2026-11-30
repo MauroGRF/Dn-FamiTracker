@@ -10,7 +10,9 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context
@@ -18,6 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, InputRequiredResult, ToolAnnotations
 
 from dnft_bridge_config import ConfigError, bridge_environment, load_config
+from dnft_mcp_inspection import TOOL_OPERATIONS, arguments as validate_arguments, clean_reply
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -26,6 +29,10 @@ ERRORS = {
     "unauthorized": "Tracker bridge rejected the session credential.",
     "busy": "Tracker document is busy; try again after the editor is ready.",
     "snapshot_failed": "Tracker could not provide a document snapshot.",
+    "not_loaded": "No tracker module is loaded.",
+    "out_of_range": "Inspection index is out of range.",
+    "missing_instrument": "Tracker instrument slot is empty.",
+    "inapplicable": "Inspection is not applicable to this instrument type.",
 }
 class ReadOnlyMCPServer(MCPServer):
     async def call_tool(
@@ -34,6 +41,11 @@ class ReadOnlyMCPServer(MCPServer):
         # The SDK otherwise ignores extra arguments on zero-parameter functions.
         if name in ("dnft_ping", "dnft_status") and arguments:
             raise ToolError("This read-only tool accepts no arguments.")
+        if name in TOOL_OPERATIONS:
+            try:
+                validate_arguments(TOOL_OPERATIONS[name], arguments)
+            except ValueError:
+                raise ToolError("Invalid inspection arguments; use the tool's bounded integer parameters.") from None
         return await super().call_tool(name, arguments, context)
 
 
@@ -42,9 +54,15 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                             idempotent_hint=True, open_world_hint=False)
 
 
-def query_bridge(command: str) -> dict[str, object]:
+def query_bridge(command: str, **parameters: int) -> dict[str, object]:
     """Use the existing bounded probe; never expose raw diagnostics or extra fields."""
-    if command not in ("ping", "status"):
+    positional = []
+    if command in TOOL_OPERATIONS.values():
+        try:
+            positional = [str(value) for value in validate_arguments(command, parameters)]
+        except ValueError:
+            raise ToolError("Invalid inspection arguments; use the tool's bounded integer parameters.") from None
+    elif command not in ("ping", "status") or parameters:
         raise ToolError("Unsupported read-only operation.")
     env = None
     if CONFIG is not None:
@@ -53,7 +71,7 @@ def query_bridge(command: str) -> dict[str, object]:
         except ConfigError as error:
             raise ToolError(str(error)) from None
     try:
-        result = subprocess.run([sys.executable, str(PROBE), command],
+        result = subprocess.run([sys.executable, str(PROBE), command, *positional],
                                 capture_output=True, text=True, timeout=4, check=False, env=env)
     except (OSError, subprocess.TimeoutExpired):
         raise ToolError(UNAVAILABLE) from None
@@ -68,6 +86,11 @@ def query_bridge(command: str) -> dict[str, object]:
     if result.returncode != 0 or data.get("ok") is not True:
         code = data.get("error")
         raise ToolError(ERRORS.get(code, UNAVAILABLE) if isinstance(code, str) else UNAVAILABLE)
+    if command in TOOL_OPERATIONS.values():
+        try:
+            return clean_reply(command, parameters, data)
+        except (ValueError, TypeError, RecursionError):
+            raise ToolError(UNAVAILABLE) from None
     if type(data.get("protocol")) is not int or data["protocol"] != 1:
         raise ToolError(UNAVAILABLE)
     clean: dict[str, object] = {"ok": True, "protocol": 1}
@@ -107,6 +130,70 @@ def dnft_status() -> dict[str, object]:
     pattern/frame sizes. Does not read notes, instruments, song names or paths.
     """
     return query_bridge("status")
+
+
+Slot = Annotated[int, Field(ge=0, le=63)]
+Channel = Annotated[int, Field(ge=0, le=27)]
+ByteIndex = Annotated[int, Field(ge=0, le=255)]
+MacroStart = Annotated[int, Field(ge=0, le=251)]
+WaveStart = Annotated[int, Field(ge=0, le=239)]
+Key = Annotated[int, Field(ge=0, le=95)]
+ModStart = Annotated[int, Field(ge=0, le=31)]
+SequenceType = Annotated[int, Field(ge=0, le=4)]
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_track_context(track: Slot, channel_start: Channel) -> dict[str, object]:
+    """Read explicit track context and four channel identities. Zero-based; next is channel_start."""
+    return query_bridge('context', track=track, channel_start=channel_start)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_frame_order(track: Slot, channel: Channel, frame_start: ByteIndex) -> dict[str, object]:
+    """Read 16 frame-order pattern numbers. Zero-based; next is frame_start."""
+    return query_bridge('order', track=track, channel=channel, frame_start=frame_start)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_pattern_rows(track: Slot, channel: Channel, pattern: ByteIndex, row_start: ByteIndex) -> dict[str, object]:
+    """Read four raw rows and all four effects, including hidden slots. Zero-based; next is row_start. No pitch normalization."""
+    return query_bridge('notes', track=track, channel=channel, pattern=pattern, row_start=row_start)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_instruments(slot_start: Slot) -> dict[str, object]:
+    """Scan slots 0–63 for one occupied instrument with its complete native name. Next is slot_start."""
+    return query_bridge('instruments', slot_start=slot_start)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_macro(slot: Slot, sequence_type: SequenceType, item_start: MacroStart) -> dict[str, object]:
+    """Read 16 signed macro items and raw metadata; sequence_type 0–4 (FDS 0–2). Next is item_start; unset loop/release is 4294967295."""
+    return query_bridge('macro', slot=slot, sequence_type=sequence_type, item_start=item_start)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_dpcm_map(slot: Slot, key_start: Key) -> dict[str, object]:
+    """Read eight 2A03 key assignments, not sample audio. Keys 0–95; next is key_start. Raw sample_index 0 is unassigned."""
+    return query_bridge('dpcm', slot=slot, key_start=key_start)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_vrc7_patch(slot: Slot) -> dict[str, object]:
+    """Read VRC7 patch number and eight stored custom registers, even for presets. Slots 0–63; no pagination."""
+    return query_bridge('patch', slot=slot)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_wave(slot: Slot, wave_index: Slot, item_start: WaveStart) -> dict[str, object]:
+    """Read 16 raw FDS/N163 waveform entries. FDS wave_index is 0; N163 uses actual wave_count/size. Next is item_start."""
+    return query_bridge('wave', slot=slot, wave_index=wave_index, item_start=item_start)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_fds_modulation(slot: Slot, item_start: ModStart) -> dict[str, object]:
+    """Read 16 of 32 raw FDS modulation entries and settings. Next is item_start; never plays audio."""
+    return query_bridge('modulation', slot=slot, item_start=item_start)
 
 
 if __name__ == "__main__":

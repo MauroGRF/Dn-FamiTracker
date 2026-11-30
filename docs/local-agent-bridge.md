@@ -1,6 +1,6 @@
 # Query the running tracker through a local bridge
 
-The experimental bridge exposes **read-only `ping`, `status`, and paginated musical inspection** on IPv4 loopback. It is disabled by default. Basic Linux-to-Wine queries, normal editor use, audio and exit have been confirmed in the user's environment. This is the communication layer, **not an MCP server or an agent runtime**; a separate [MCP stdio adapter](mcp-access.md) currently exposes `ping` and `status`; musical tools require the subsequent adapter update and a rebuilt native executable.
+The experimental bridge exposes **read-only `ping`, `status`, and paginated musical inspection** on IPv4 loopback. It is disabled by default. Basic Linux-to-Wine queries, normal editor use, audio and exit have been confirmed in the user's environment. This is the communication layer, **not an MCP server or an agent runtime**; a separate [MCP stdio adapter](mcp-access.md) exposes ping/status plus nine typed inspection tools. New queries require a rebuilt native executable; native build and fresh Wine acceptance remain pending.
 
 ## Quick path: Linux and Wine
 
@@ -37,7 +37,7 @@ On native Windows, set the same environment variables before launching the rebui
 
 Both variables are required to enable the bridge. Missing both leaves it disabled without a timer or listener. Partial/invalid configuration, an occupied port, or socket/timer initialization failure leaves it disabled and displays a warning; the editor can still be used. Credentials are not logged or stored in settings. To disable it, close the application normally, unset both variables, and relaunch.
 
-The probe accepts `ping` or `status`, plus optional `--port`; `--help` describes the options. It reads the token only from the environment, not command-line arguments. Exit codes: `0` for a successful reply, `1` for a bridge/transport error, `2` for invalid probe arguments or credentials. Bridge replies go to stdout; connection/protocol errors go to stderr.
+The probe accepts `ping`, `status`, or any inspection verb below with its bounded positional indices, plus optional `--port`; `--help` lists the argument names and absolute bounds. Omitting the command defaults to `status`, as before. Examples: `python3 tools/agent_bridge_probe.py context 0 0`, `python3 tools/agent_bridge_probe.py notes 0 1 255 0 --port 32123`, and `python3 tools/agent_bridge_probe.py macro 0 0 0`. Follow reply `next` using the same verb and other indices; null ends paging. Invalid arity, syntax or public bounds fail before connecting. It reads the token only from the environment, not command-line arguments. Exit codes: `0` for a successful reply, `1` for a bridge/transport error, `2` for invalid probe arguments or credentials. Bridge replies go to stdout; connection/protocol errors go to stderr.
 
 ## Wire protocol v1
 
@@ -61,7 +61,7 @@ Here `\t` and `\n` denote an actual tab and LF. Requests are at most 256 bytes i
 
 Errors use `{"ok":false,"error":"CODE"}`. Codes are `malformed`, `too_large`, `unauthorized`, `unknown_command`, `busy`, `snapshot_failed`, `not_loaded`, `out_of_range`, `missing_instrument`, and `inapplicable`. `not_loaded` applies to musical queries without a loaded module. `out_of_range` means an index is outside the current track/channel/frame/row counts or pattern range 0–255; no note/order/channel payload is read. `malformed` includes invalid musical-command arity or numeric syntax. `busy` means the UI could not acquire the document immediately or has no valid track selection; retry later. An incomplete/idle connection is closed without a reply after two seconds, evaluated when the UI next services the timer. A busy or modal UI can delay responses; clients must also impose their own timeout (the probe uses three seconds).
 
-### Musical command reference (native only)
+### Musical command reference
 
 Use literal single ASCII spaces between positional arguments. All indices are **zero-based**; numbers are canonical ASCII decimal 0–65535, with no signs, leading zeroes (except `0`), trailing whitespace or extra arguments. Authenticate and validate syntax before entering the document callback. Valid syntax is then checked against current counts while holding the UI-thread document lock. Unknown verbs retain `unknown_command`.
 
@@ -87,7 +87,7 @@ For example, `order 0 1 0` may return:
 {"ok":true,"protocol":1,"track":0,"channel":1,"frame_count":1,"start":0,"next":null,"patterns":[0]}
 ```
 
-### Instrument command reference (native only)
+### Instrument command reference
 
 Instrument commands do not take a track or change selection. All use the same strict decimal syntax and authentication as musical commands above. Slots are 0–63; sparse occupancy is scanned across the whole slot array, not just the instrument count. Numeric types are 1=2A03, 2=VRC6, 3=VRC7, 4=FDS, 5=N163, 6=S5B.
 
@@ -111,7 +111,7 @@ All successful responses contain `ok:true` and `protocol:1`. Except the catalogu
 
 Invalid slots/sequence types/wave indices/page starts return `out_of_range`; empty slots return `missing_instrument`; a valid instrument of an unsupported command type returns `inapplicable`. Validation occurs before item/table/name payload reads. `busy` also covers failure to immediately acquire the internal instrument critical section (using the Windows try primitive, not MFC's timeout-ignoring critical-section Lock). Sequence collection reads explicitly use existing const overloads, which never allocate missing sequence storage. No editing/export getter semantics changed.
 
-The Python probe and MCP adapter do not yet accept these new native commands. Song names/comments/paths stay excluded; only instrument names are authorized.
+The Python probe accepts these positional commands and the MCP adapter exposes their typed equivalents, with tighter absolute public bounds documented in the [MCP guide](mcp-access.md#inspect-music-and-instruments). Native wire syntax still permits 0–65535 before document validation. Ping/status and `--port`/default behavior remain unchanged. Song names/comments/paths stay excluded; only instrument names are authorized.
 
 ## Safety and implementation
 
