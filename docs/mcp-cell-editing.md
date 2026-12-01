@@ -225,9 +225,15 @@ song structure. A subsequent authorized replacement arranged a four-bar, four-ch
 (Am–F–C–G): 59 effective edits and one confirmed no-op, with 256/256 full-frame
 readbacks matching and 197 unchanged cells preserved. This also exercised native
 canonical noise-note storage and effect compatibility. Audio quality was not
-evaluated. Whole-cell original-state undo, redo, echo/DPCM and save/reload
-acceptance remain unverified; prior manual pitch acceptance is not evidence for
-those cases.
+evaluated. The user subsequently reported native undo/redo working; this is human
+manual acceptance, not an independently read exact-byte undo/redo roundtrip.
+Echo/DPCM and save/reload acceptance remain unverified.
+
+With eleven user-created instruments present, a later explicit request replaced
+all 54 previously occupied composition cells and added seven events for a new
+Dm–Bb–F–C piece. All 61 single-cell writes were confirmed, followed by 256/256
+exact raw readbacks and 46 unchanged macro readbacks. No instrument data, DPCM
+channel, song structure or tempo was edited, and the file was not saved.
 
 ## Manual candidate opening
 
