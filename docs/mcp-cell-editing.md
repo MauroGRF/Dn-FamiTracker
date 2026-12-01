@@ -215,9 +215,15 @@ build is now verified by CI run [46709729483](https://github.com/MauroGRF/Dn-Fam
 for commit `01d9e053` (all nine jobs successful). The verified x64 Release executable
 is `artifacts/mcp-complete-cells/01d9e053/app/Dn-FamiTracker.exe`, SHA-256
 `c246015ffc10a60bafac0192873accf2fb5081e0ce161775747587efd521fdea`.
-It has not been launched or live-tested. Live full-cell undo/redo acceptance remains
-separately authorized work; prior manual pitch acceptance is not evidence for the
-new command.
+The user subsequently opened this candidate and authorized live test additions.
+Actual configured MCP calls created a complete `C-4 00 C 037` cell, then changed
+only volume to `A`, with exact full-byte readback and preserved omitted fields.
+The user's native Ctrl+Z restored volume `C`, confirmed by MCP readback.
+A later authorized two-voice phrase added 13 cells (including HALT) with 14/14
+exact readbacks including the preserved original cell, without saving or changing
+song structure. Audio quality was not evaluated. Whole-cell original-state undo,
+redo, echo/noise/DPCM and save/reload acceptance remain unverified; prior manual
+pitch acceptance is not evidence for those cases.
 
 ## Manual candidate opening
 
