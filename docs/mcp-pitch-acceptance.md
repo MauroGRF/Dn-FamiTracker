@@ -3,15 +3,99 @@
 **`--startup-only` now implements one native startup/observation/close transaction.**
 It is not a pitch-edit acceptance runner. The implementation is cross-compiled
 and tested through fakes; the worker has launched **zero** Wine, Xvfb, controller,
-or tracker processes. Independent parent safety review must precede the first run.
-No production bridge, MCP adapter, launcher, settings or audio code is changed.
+or tracker processes. Narrow parent review and host-input guard observations must
+precede the next P1 attempt. No production bridge, MCP adapter, launcher, settings
+or audio code is changed.
 
-## Parent invocation after safety review
+## Confirmed guard false positive and bounded correction
 
-From the repository root, using this exact fresh, currently unused root:
+Parent job-14 ran the fixed-input diagnostic headlessly once: exit 0 in 1.637s,
+empty stderr. Both paths were refused at `Z:\home` (component index 7,
+attributes `0x410`, valid but reparse). Both BCrypt digests passed with all
+NTSTATUS values zero. This confirms an ancestor ABOVE the trusted repository was
+incorrectly checked; it does not indicate an artifact or crypto failure. The
+failed P1 attempt never launched the tracker or reached SDK observations.
+
+The controller now receives the trusted repository explicitly from its existing
+fixed module-location derivation. It requires exact root-plus-separator
+containment, rejects traversal/normalization aliases before attribute reads, and
+checks **every component strictly below that root, including the leaf**, for
+missing/reparse attributes. External ancestors and the already trusted root are
+not rechecked. Candidate/fixture hashes remain fixed; no provider, BCrypt argument,
+write permission, startup ownership or unrelated capacity handling is changed.
+
+The controller-only read-only mode uses the SAME derivation and guard results as
+startup, with no process/job/window path reached:
+
+```text
+native_pitch_controller.exe --check-paths native-e79ddb52-startup01
+```
+
+Only the parent may execute this after review, using its approved headless owned
+prefix environment with DISPLAY explicitly empty and XAUTHORITY/bridge variables omitted—not a shared
+or default Wine prefix. It emits one bounded JSON record with individual path and
+hash booleans, `*_hash_checked`, and `accepted`; exit 0 means the guard passed,
+**not P1 acceptance**. A rejected internal path is not followed for hashing
+(`hash_checked:false`); exit 2 refuses. Invalid invocation/module validation also
+refuses before filesystem guard reporting. No arbitrary paths or selectors exist.
+
+**Binding gate completed:** the parent inspected the controller delta, independently
+hashed the rebuilt PE and explicitly bound Python `CONTROLLER_SHA256` to
+`5b6dd92057f5da32e0fe05385307d5bca5745a8c5a0f3362885ab390e5bd20a5`, matching
+`artifacts/controlled-pitch-acceptance/build/trusted-repo-guard01-build.json`.
+No digest was auto-adopted. Independent static review found no code blocker;
+its stale-binding documentation finding is corrected here. Parent job15 then
+passed the native positive case but FAILED the intended native negative case,
+as detailed below. Prepared fixtures, failed startup01 evidence and all native
+results remain preserved. The C source/PE and bound digest are unchanged by this
+host-only correction; no new compilation or rebinding is needed.
+
+## POSIX file-link refusal: host layer, not a relabeled native pass
+
+Parent job15's positive `--check-paths native-e79ddb52-startup01` case exited 0
+with all seven booleans true. Its negative fixture at `guard-internal-link01/fixtureA.ftm` was a
+**valid relative POSIX file symlink** to
+`../native-e79ddb52-startup01/fixtureA.ftm`. C also accepted that input, exiting 0
+with all seven booleans true and empty stderr. **That negative FAILED and remains
+FAILED.** Wine did not expose this POSIX link as `FILE_ATTRIBUTE_REPARSE_POINT`.
+The eight portable C tests prove only behavior when Win32 supplies that flag;
+they do not perform POSIX lstat and are not native Windows-reparse-negative proof.
+No dangling-link, absolute-link or directory-junction substitute changes this fact.
+
+The real startup pipeline now adds `validate_host_inputs(root)` on the Linux
+host, immediately after `prepare(root, hashes)` in `startup_only`, before
+`Startup.run()`, private credential/directory initialization, Xvfb/Wine Popen or
+SDK activity. This read-only function checks only the fixed candidate and
+`root/fixtureA.ftm`, requires a direct owned root under the canonical repository's
+acceptance base, rejects traversal/outside boundaries, and reuses
+`no_symlink_path` before file existence checks. POSIX leaf/parent symlinks are
+rejected without resolving or following the link. Fixed hash checks and the
+later native Win32 guard are unchanged. The 115-second/no-write/cleanup contracts
+are unchanged; a host refusal occurs before any runtime resources exist.
+
+A post-preparation refusal returns exit 2, empty stdout, and exactly:
+
+```text
+REFUSED: host input guard rejected candidate or fixture; owned preparation preserved.
+```
+
+Own fixtures/preparation evidence and link target remain unchanged. The root is
+not reusable by the startup CLI. For the parent's one-shot existing-input
+observation, call the public read-only Python function `validate_host_inputs(root)`
+with the absolute existing startup01 root and the original guard-internal-link01
+root. This function does not create/reuse a prefix or launch anything. After
+narrow review, expected outcomes are normal return and ValueError respectively;
+the parent completed both actual host observations: valid inputs accepted and the same POSIX link rejected, with target/link bytes and timestamps unchanged and zero Wine processes. Do not rerun the already-passed
+native positive or relabel the failed native negative. Host rejection plus the
+existing native positive validates the revised dual-layer pipeline, not native
+Win32 detection of POSIX links. P1 startup02 has not run or passed.
+
+## Parent invocation after narrow review and host observations
+
+After successful parent host observations, use this fresh root, not startup01:
 
 ```sh
-artifacts/mcp-venv/bin/python tools/native_pitch_acceptance.py --startup-only --root artifacts/controlled-pitch-acceptance/native-e79ddb52-startup01
+artifacts/mcp-venv/bin/python tools/native_pitch_acceptance.py --startup-only --root artifacts/controlled-pitch-acceptance/native-e79ddb52-startup02
 ```
 
 Do **not** pre-create that root or run `--prepare` against it first. Startup-only
@@ -24,7 +108,8 @@ as a runtime working directory.
 | --- | ---: | --- |
 | P1 succeeded, including normal tracker close | 0 | `P1 STARTUP PASS: read-only native startup and cleanup completed.` |
 | P1/runtime/cleanup failed | 1 | `P1 STARTUP FAIL: see owned startup.json; no editing attempted.` |
-| Prelaunch safety refusal | 2 | Fixed `REFUSED:` diagnostic; no root/process effects |
+| Pre-preparation safety refusal | 2 | Fixed `REFUSED:` diagnostic; no root/process effects |
+| Post-preparation host-input refusal | 2 | Exact host-guard diagnostic above; own preparation preserved, no runtime effects |
 | Default preflight or fixture-only preparation | 3 | Explicit NOT RUN, never launches |
 | Reserved full `--run` | 3 | Full editing matrix not implemented; never launches |
 
@@ -43,8 +128,9 @@ Preparation/report write failures use a separate fixed failure message and exit 
    arbitrary paths and traversal before any process or writes. Select one display;
    existing X lock/socket means refusal, not replacement or retry. Xvfb itself owns
    the display reservation atomically; a racing collision fails this invocation.
-2. Construct fixture A/B and mode-0700 HOME/XDG/config/cache/data/runtime/temp,
-   prefix and private directories. Environment is an allowlist constructed from
+2. Construct fixture A/B, then run `validate_host_inputs(root)` before runtime
+   resource initialization or any process. Only after host input validation create mode-0700
+   HOME/XDG/config/cache/data/runtime/temp, prefix and private directories. Environment is an allowlist constructed from
    constants/owned paths, not a copy of the caller environment. Override all six
    POSIX variables the official SDK otherwise inherits. No real DISPLAY,
    XAUTHORITY, Wine prefix, private config, API credentials or write opt-in is used.
@@ -65,7 +151,8 @@ Preparation/report write failures use a separate fixed failure message and exit 
    bridge credentials. The ordinary project/PROBAR-MCP launcher is never used.
 6. Launch the external controller through Wine. It derives repository/candidate/
    fixture paths from its own fixed build location plus the validated slug, checks
-   SHA-256 using system BCrypt, rejects reparse paths, then calls `CreateProcessW`
+   SHA-256 using system BCrypt, rejects reparse paths strictly below the trusted
+   repository boundary, then calls `CreateProcessW`
    on only the fixed verified candidate with owned fixture A. It retains
    PROCESS_INFORMATION and places its suspended child in a kill-on-close job
    before resuming. No arbitrary binary/path/PID/HWND/message arguments exist.
@@ -139,11 +226,39 @@ was not reset. New test-harness fixes corrected an accidental comparison against
 legitimate constant `1` and over-escaped newline bytes in newly added pipe tests.
 
 The worker's original 35-test focused suite passed; real controller cross-compilation passes with
-`-Wall -Wextra -Werror`, empty stdout/stderr. Native execution remains zero.
+`-Wall -Wextra -Werror`, empty stdout/stderr. Worker native execution remains zero;
+parent's failed startup/diagnostic observations are distinguished above.
 Exact commands, results and hashes are in the build evidence manifest. The parent then reproduced a controller-substitution defect with one failing public-CLI test and pinned `CONTROLLER_SHA256` to `5b970690aa8d1684d2e29585e8c61d068846178b2d50d166c74108382b5258c5`. Missing or changed controller bytes must be refused before root creation or any process. A rebuilt controller requires explicit review and rebinding; its newly observed digest is not automatically trusted. The regression also checks unchanged fixture bytes/filesystem and that runtime dispatch is never called.
 
-**Coverage:** S4 default-closed startup gate/isolation and S6 executable acceptance
-preparation are implemented for P1. Actual P1 proof awaits parent review/run.
+The boundary correction adds eight tests executing the exact extracted C guard
+under a POSIX `GetFileAttributesW` shim, not a toy guard or git-history fixture.
+The RED run had 44 tests and 18 expected assertion/subtest failures, including the
+external reparse refusal and unwanted ancestor reads. GREEN is 44/44, retaining
+all 36 preparation/pin checks. Tests assert exact exit/stdout/stderr, queried
+components, restored path buffers and unchanged temp files; they cover internal
+directory/leaf reparses, missing descendants, outside/prefix lookalikes, traversal
+and aliases. This is portable branch evidence, **not Wine-native proof**. The
+read-only mode's parent observations are now known: native positive passed and
+POSIX-file-link negative FAILED. Windows-reparse rejection remains modeled, not
+natively proved.
+
+The additive host correction has one public-main RED: after normal preparation,
+a valid relative POSIX fixture link incorrectly yielded mocked P1 PASS/exit 0
+instead of refusal. The direct-function boundary test also initially reported the
+missing API; that is not separate deep-rule behavioral RED. GREEN is 46/46, with
+all previous 44 tests retained. The public regression asserts exact refusal,
+no runtime/Popen/SDK calls, no link-following existence check, unchanged target
+bytes/mtime and post-injection filesystem snapshot, and preserved own preparation.
+Additional host cases cover valid files, missing inputs and outside/traversal
+boundaries. Runtime is mocked; real links/lstat run only in OS-temp test state.
+No actual old artifact root, Wine prefix, private config or native PE was touched.
+
+**Coverage:** S4 adds authoritative POSIX input confinement to the real startup
+path; S6 records incremental tests and the failed native negative honestly. Parent
+already explicitly bound `CONTROLLER_SHA256` to the unchanged
+`5b6dd92057f5da32e0fe05385307d5bca5745a8c5a0f3362885ab390e5bd20a5` and accepted the
+C guard by independent static review. This Python addition has passed narrow
+review and actual host observations. The second P1 attempt passed the guards and created the candidate process, but that process exited before readiness (19.094 seconds; helper exit 1), with no SDK reads or edits. The Windows child exit code was not recorded. P1 remains FAILED; no automatic retry.
 S1–S3/S5 editing, preservation, conflicts, no-op/undo/redo, B1/B2 and replacement
 load remain entirely outside this startup-only unit; full S1–S6 acceptance is NOT
 RUN. No source inspection, fakes, compilation or tool availability substitutes

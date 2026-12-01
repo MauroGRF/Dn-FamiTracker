@@ -6,6 +6,8 @@ import importlib.util
 import io
 import hashlib
 import json
+import shutil
+import subprocess
 from pathlib import Path
 import struct
 import tempfile
@@ -149,6 +151,79 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual((code, out, err), (1, acceptance.NOT_RUN + '\n',
             'P1 STARTUP FAIL: see owned startup.json; no editing attempted.\n'))
         self.assertEqual(before, after)
+
+    def test_startup_rejects_valid_relative_fixture_symlink_after_preparation(self):
+        root = self.base / 'guard-internal-link01'
+        original_root = self.base / 'native-e79ddb52-startup01'
+        original_root.mkdir()
+        target = original_root / 'fixtureA.ftm'
+        target.write_bytes(acceptance.fixture('A'))
+        target_before = (target.read_bytes(), target.stat().st_mtime_ns)
+        link = root / 'fixtureA.ftm'
+        prepared_snapshot = {}
+        followed = []
+        real_prepare, real_is_file = acceptance.prepare, Path.is_file
+
+        def snapshot():
+            result = {}
+            for path in self.repo.rglob('*'):
+                if path.is_symlink():
+                    value = ('link', str(path.readlink()))
+                elif path.is_file():
+                    value = ('file', path.read_bytes())
+                else:
+                    value = ('directory',)
+                result[str(path.relative_to(self.repo))] = value
+            return result
+
+        def prepare_then_inject(owned_root, hashes):
+            real_prepare(owned_root, hashes)
+            link.rename(root / 'fixtureA.prepared.ftm')
+            link.symlink_to('../native-e79ddb52-startup01/fixtureA.ftm')
+            prepared_snapshot.update(snapshot())
+
+        def observe_is_file(path, *args, **kwargs):
+            if path == link:
+                followed.append(str(path))
+            return real_is_file(path, *args, **kwargs)
+
+        with patch.object(acceptance, 'prepare', side_effect=prepare_then_inject), \
+             patch.object(acceptance.Startup, 'run', return_value=None) as runtime, \
+             patch.object(acceptance.Startup, 'sdk_reads') as sdk, \
+             patch.object(Path, 'is_file', autospec=True, side_effect=observe_is_file):
+            code, out, err, _, _ = self.invoke('--startup-only', '--root', str(root))
+        self.assertEqual((code, out, err), (2, '',
+            'REFUSED: host input guard rejected candidate or fixture; owned preparation preserved.\n'))
+        runtime.assert_not_called()
+        sdk.assert_not_called()
+        self.assertEqual(followed, [])
+        self.assertEqual(snapshot(), prepared_snapshot)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(str(link.readlink()), '../native-e79ddb52-startup01/fixtureA.ftm')
+        self.assertEqual((target.read_bytes(), target.stat().st_mtime_ns), target_before)
+        self.assertTrue((root / 'preparation.json').is_file())
+        self.assertFalse((root / 'private').exists())
+        self.assertFalse((root / 'wine-prefix').exists())
+
+    def test_host_input_guard_regular_missing_and_outside_boundaries(self):
+        root = self.base / 'fresh'
+        acceptance.prepare(root, {})
+        self.assertIsNone(acceptance.validate_host_inputs(root))
+        with self.assertRaises(ValueError):
+            acceptance.validate_host_inputs(self.repo / 'outside')
+        with self.assertRaises(ValueError):
+            acceptance.validate_host_inputs(root / '..' / 'fresh')
+        with patch.object(acceptance, 'CANDIDATE', self.repo / 'missing.exe'):
+            with self.assertRaises(ValueError):
+                acceptance.validate_host_inputs(root)
+        with patch.object(acceptance, 'CANDIDATE', self.repo.parent / 'outside.exe'):
+            with self.assertRaises(ValueError):
+                acceptance.validate_host_inputs(root)
+        (root / 'fixtureA.ftm').rename(root / 'fixtureA.saved.ftm')
+        with self.assertRaises(ValueError):
+            acceptance.validate_host_inputs(root)
+        self.popen.assert_not_called()
+        self.run.assert_not_called()
 
     def test_existing_symlink_root_refused(self):
         root = self.base / 'linked'
@@ -316,6 +391,149 @@ class FixtureTests(unittest.TestCase):
             acceptance.block('PARAMS', 1, bytes(0x80001))
 
 
+class NativePathGuardTests(unittest.TestCase):
+    """Execute the actual extracted C guard with attributes shimmed on a POSIX host.
+
+    This is branch/attribute-contract evidence, not Wine reparse/native proof.
+    No tracker, Wine, GUI, SDK transport or real Windows filesystem is used.
+    """
+    @classmethod
+    def setUpClass(cls):
+        compiler = shutil.which('cc')
+        if compiler is None:
+            raise unittest.SkipTest('host C compiler unavailable for extracted guard')
+        scratch = tempfile.TemporaryDirectory(prefix='dnft-contained-guard-')
+        cls.addClassCleanup(scratch.cleanup)
+        cls.directory = Path(scratch.name)
+        controller = SOURCE.parents[1] / 'tests/native_pitch_controller.c'
+        source = controller.read_text()
+        start = source.index('static int safe_path(')
+        end = source.index('\nstruct dialog_scan', start)
+        guard = source[start:end]
+        signature = guard.split('\n', 1)[0]
+        # Only adapt the old one-argument interface for an honest pre-fix RED.
+        # Neither adapter changes or reimplements any guard branch/body.
+        if signature == 'static int safe_path(wchar_t *path)':
+            invoke = '(void)repo; return safe_path(path);'
+        elif signature == 'static int safe_path(wchar_t *path, const wchar_t *repo)':
+            invoke = 'return safe_path(path, repo);'
+        else:
+            raise AssertionError('unrecognized guard signature; do not silently substitute logic')
+        shim = r'''
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+typedef uint32_t DWORD;
+#define INVALID_FILE_ATTRIBUTES UINT32_C(0xffffffff)
+#define FILE_ATTRIBUTE_REPARSE_POINT UINT32_C(0x400)
+#define ROOT L"Z:\\home\\fixture\\repo"
+static wchar_t queries[32][256];
+static int scenario, query_count;
+static DWORD GetFileAttributesW(const wchar_t *path)
+{
+    if (query_count >= 32 || wcslen(path) >= 256) abort();
+    wcscpy(queries[query_count++], path);
+    if ((scenario == 0 && wcscmp(path, L"Z:\\home") == 0) ||
+        (scenario == 2 && wcscmp(path, ROOT L"\\artifacts") == 0) ||
+        (scenario == 3 && wcscmp(path, ROOT L"\\artifacts\\app.exe") == 0))
+        return UINT32_C(0x410);
+    if ((scenario == 4 && wcscmp(path, ROOT L"\\artifacts") == 0) ||
+        (scenario == 5 && wcscmp(path, ROOT L"\\artifacts\\app.exe") == 0))
+        return INVALID_FILE_ATTRIBUTES;
+    return UINT32_C(0x10);
+}
+'''
+        driver = r'''
+int main(int argc, char **argv)
+{
+    const wchar_t *cases[] = {
+        ROOT L"\\artifacts\\app.exe", ROOT L"\\artifacts\\app.exe",
+        ROOT L"\\artifacts\\app.exe", ROOT L"\\artifacts\\app.exe",
+        ROOT L"\\artifacts\\app.exe", ROOT L"\\artifacts\\app.exe",
+        L"Z:\\home\\fixture\\outside\\app.exe", ROOT L"-shadow\\artifacts\\app.exe",
+        ROOT L"\\artifacts\\..\\app.exe", ROOT L"\\.\\artifacts\\app.exe",
+        ROOT L"/artifacts/app.exe", ROOT L"\\artifacts\\app.exe:stream",
+        ROOT L"\\\\artifacts\\app.exe", ROOT L"\\artifacts\\app.exe\\",
+        ROOT L"\\artifacts.\\app.exe", ROOT L"\\artifacts \\app.exe",
+        ROOT, ROOT L"artifact\\app.exe", L"Z:\\home\\fixture"
+    };
+    wchar_t path[256];
+    int accepted, i;
+    size_t j;
+    if (argc != 2) return 3;
+    scenario = atoi(argv[1]);
+    if (scenario < 0 || (size_t)scenario >= sizeof(cases) / sizeof(cases[0])) return 3;
+    wcscpy(path, cases[scenario]);
+    accepted = invoke_guard(path, ROOT);
+    printf("{\"accepted\":%s,\"restored\":%s,\"queries\":[", accepted ? "true" : "false",
+           wcscmp(path, cases[scenario]) == 0 ? "true" : "false");
+    for (i = 0; i < query_count; ++i) {
+        if (i) putchar(',');
+        putchar('"');
+        for (j = 0; queries[i][j]; ++j) {
+            if (queries[i][j] == L'\\') putchar('\\');
+            putchar((char)queries[i][j]);
+        }
+        putchar('"');
+    }
+    puts("]}");
+    return accepted ? 0 : 2;
+}
+'''
+        combined = shim + guard + '\nstatic int invoke_guard(wchar_t *path, const wchar_t *repo) { ' + invoke + ' }\n' + driver
+        host_source = cls.directory / 'guard.c'
+        cls.executable = cls.directory / 'guard-host'
+        host_source.write_text(combined)
+        cls.env = dict(PATH='/usr/bin:/bin', LANG='C', LC_ALL='C')
+        result = subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
+            str(host_source), '-o', str(cls.executable)], env=cls.env,
+            capture_output=True, text=True, timeout=10, check=False)
+        if result.returncode:
+            raise AssertionError(f'host guard compilation exit {result.returncode}:\n{result.stdout}{result.stderr}')
+
+    def check_guard(self, scenario, accepted, queries):
+        before = {p.name: p.read_bytes() for p in self.directory.iterdir()}
+        result = subprocess.run([str(self.executable), str(scenario)], env=self.env,
+            capture_output=True, text=True, timeout=2, check=False)
+        expected = dict(accepted=accepted, restored=True, queries=queries)
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+            (0 if accepted else 2, json.dumps(expected, separators=(',', ':')) + '\n', ''))
+        self.assertEqual({p.name: p.read_bytes() for p in self.directory.iterdir()}, before)
+
+    def test_external_parent_reparse_is_not_queried(self):
+        self.check_guard(0, True, [r'Z:\home\fixture\repo\artifacts', r'Z:\home\fixture\repo\artifacts\app.exe'])
+
+    def test_normal_descendant_checks_only_below_trusted_root(self):
+        self.check_guard(1, True, [r'Z:\home\fixture\repo\artifacts', r'Z:\home\fixture\repo\artifacts\app.exe'])
+
+    def test_internal_directory_reparse_rejected(self):
+        self.check_guard(2, False, [r'Z:\home\fixture\repo\artifacts'])
+
+    def test_leaf_reparse_rejected(self):
+        self.check_guard(3, False, [r'Z:\home\fixture\repo\artifacts', r'Z:\home\fixture\repo\artifacts\app.exe'])
+
+    def test_missing_descendants_rejected(self):
+        self.check_guard(4, False, [r'Z:\home\fixture\repo\artifacts'])
+        self.check_guard(5, False, [r'Z:\home\fixture\repo\artifacts', r'Z:\home\fixture\repo\artifacts\app.exe'])
+
+    def test_outside_and_shorter_paths_rejected_before_attributes(self):
+        for case in (6, 18):
+            with self.subTest(case=case):
+                self.check_guard(case, False, [])
+
+    def test_prefix_lookalikes_rejected_before_attributes(self):
+        for case in (7, 17):
+            with self.subTest(case=case):
+                self.check_guard(case, False, [])
+
+    def test_traversal_and_ambiguous_components_rejected_before_attributes(self):
+        for case in range(8, 17):
+            with self.subTest(case=case):
+                self.check_guard(case, False, [])
+
+
 class FakeProcess:
     """Retained Linux handle surrogate; never launches an executable."""
     def __init__(self):
@@ -363,6 +581,9 @@ class StartupLogicTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(acceptance, 'REPO', self.repo).start()
         patch.object(acceptance, 'BASE', self.base).start()
+        candidate = self.repo / 'candidate.exe'
+        candidate.write_bytes(b'controlled host input, never executed')
+        patch.object(acceptance, 'CANDIDATE', candidate).start()
         self.popen = patch.object(acceptance.subprocess, 'Popen', side_effect=AssertionError('native launch forbidden')).start()
         self.hashes = dict(candidate_sha256='candidate', controller_sha256='controller')
 

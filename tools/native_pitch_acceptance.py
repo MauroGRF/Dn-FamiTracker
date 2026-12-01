@@ -32,10 +32,11 @@ BASE = REPO / 'artifacts/controlled-pitch-acceptance'
 CANDIDATE = REPO / 'artifacts/controlled-mcp-pitch/e79ddb52/app/Dn-FamiTracker.exe'
 CANDIDATE_SHA256 = 'a5f8c8fb6e0f7c5a1a4c101d06b52f5273ba6803746b1cbac3bc0dec8cc86ac2'
 CONTROLLER = BASE / 'build/native_pitch_controller.exe'
-CONTROLLER_SHA256 = '5b970690aa8d1684d2e29585e8c61d068846178b2d50d166c74108382b5258c5'
+CONTROLLER_SHA256 = '5b6dd92057f5da32e0fe05385307d5bca5745a8c5a0f3362885ab390e5bd20a5'
 SDK_PYTHON = REPO / 'artifacts/mcp-venv/bin/python'
 NOT_RUN = 'NOT RUN: full S1-S6 editing acceptance has not executed.'
 RUNTIME_PENDING = 'NOT RUN: full editing matrix is not implemented; --startup-only is read-only P1 only.'
+HOST_INPUT_REFUSAL = 'host input guard rejected candidate or fixture; owned preparation preserved.'
 TOOLS = ('wine', 'Xvfb', 'x86_64-w64-mingw32-gcc')
 HEADER = b'FamiTracker Module' + struct.pack('<I', 0x0450)
 # On-disk 0.5.0 effect IDs, not an assertion about loaded native raw bytes.
@@ -67,6 +68,22 @@ def no_symlink_path(path):
         cursor /= part
         if cursor.is_symlink():
             raise ValueError('symlink path components are forbidden')
+
+
+def validate_host_inputs(root):
+    """Read-only POSIX guard for the fixed candidate and owned fixture, before Wine."""
+    try:
+        root = Path(root)  # Do not resolve away the very symlinks we must reject.
+        if root.parent != BASE:
+            raise ValueError
+        for path in (CANDIDATE, root / 'fixtureA.ftm'):
+            if not path.is_absolute() or '..' in path.parts:
+                raise ValueError
+            no_symlink_path(path)
+            if not path.is_file():
+                raise ValueError
+    except (OSError, ValueError):
+        raise ValueError(HOST_INPUT_REFUSAL) from None
 
 
 def checked_root(value):
@@ -488,6 +505,7 @@ def check_observation(results):
 def startup_only(root, hashes, display):
     runtime = Startup(root, display)
     prepare(root, hashes)
+    validate_host_inputs(root)
     passed = False
     try:
         runtime.run()
@@ -518,7 +536,7 @@ def main(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument('--prepare', action='store_true', help='write fixtures and a NOT RUN manifest only; requires preflight')
     modes.add_argument('--run', action='store_true', help='reserved full native matrix; fails closed with exit 3')
-    modes.add_argument('--startup-only', action='store_true', help='launch isolated read-only P1, verify fixture via official SDK, close owned processes; no editing')
+    modes.add_argument('--startup-only', action='store_true', help='refuse unsafe host inputs before runtime; launch isolated read-only P1, verify via official SDK, close owned processes; no editing')
     args = parser.parse_args(argv)
     try:
         root = checked_root(args.root)
@@ -533,6 +551,9 @@ def main(argv=None):
     if args.startup_only:
         try:
             passed = startup_only(root, hashes, display)
+        except ValueError:
+            print('REFUSED: ' + HOST_INPUT_REFUSAL, file=sys.stderr)
+            return 2
         except OSError:
             print('P1 STARTUP FAIL: preparation/report write failed; preserve owned root.', file=sys.stderr)
             return 1

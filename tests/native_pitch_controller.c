@@ -1,5 +1,6 @@
 /* Owned, read-only startup controller. Build only in worker; parent runs later.
  * Protocol: --startup-only LOWERCASE-SLUG; stdin status|close, stdout JSON lines.
+ * Read-only --check-paths LOWERCASE-SLUG shares the guard and returns before launch.
  * No caller-supplied paths, process IDs, HWNDs, messages, or editing commands.
  */
 #define WIN32_LEAN_AND_MEAN
@@ -67,19 +68,35 @@ done:
     return ok;
 }
 
-static int safe_path(wchar_t *path)
+static int safe_path(wchar_t *path, const wchar_t *repo)
 {
-    size_t i;
+    size_t start, i, segment, length;
     DWORD attr;
-    /* All paths are derived from the helper module, never from cwd or argv paths. */
-    for (i = 3; path[i]; ++i) if (path[i] == L'\\') {
+    /* repo comes only from the pinned helper's validated module-location suffix.
+     * Python trusts canonical REPO; do not inspect Wine aliases above that root. */
+    if (!repo || !repo[0]) return 0;
+    start = wcslen(repo);
+    if (wcslen(path) <= start || wcsncmp(path, repo, start) != 0 || path[start] != L'\\') return 0;
+    ++start;
+    /* Reject normalization/traversal aliases before any filesystem observation. */
+    for (i = segment = start; ; ++i) {
+        if (path[i] == L'/' || path[i] == L':') return 0;
+        if (path[i] && path[i] != L'\\') continue;
+        length = i - segment;
+        /* Also excludes dot/dot-dot, empty components and trailing separators. */
+        if (!length || path[i - 1] == L'.' || path[i - 1] == L' ') return 0;
+        if (!path[i]) break;
+        segment = i + 1;
+    }
+    /* Validate every component strictly BELOW repo, including the file leaf. */
+    for (i = start; ; ++i) if (path[i] == L'\\' || !path[i]) {
+        wchar_t separator = path[i];
         path[i] = 0;
         attr = GetFileAttributesW(path);
-        path[i] = L'\\';
+        path[i] = separator;
         if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
+        if (!separator) return 1;
     }
-    attr = GetFileAttributesW(path);
-    return attr != INVALID_FILE_ATTRIBUTES && !(attr & FILE_ATTRIBUTE_REPARSE_POINT);
 }
 
 struct dialog_scan { int known, buttons, controls, unknown_text; HWND ok; };
@@ -163,17 +180,19 @@ int wmain(int argc, wchar_t **argv)
     wchar_t *repo, *exe, *root, *fixture, *command;
     STARTUPINFOW startup = {0};
     size_t i, n, suffix_len = wcslen(suffix);
-    int failure = 0;
+    int failure = 0, check_paths, accepted;
+    int candidate_path, fixture_path, candidate_hash = 0, fixture_hash = 0;
     char input[32];
     size_t used = 0;
-    HANDLE job = NULL, input_handle = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE job = NULL, input_handle;
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
     DWORD available, received, creation_error;
     LPWCH environment;
     BOOL created;
     setvbuf(stdout, NULL, _IONBF, 0);
-    if (argc != 3 || wcscmp(argv[1], L"--startup-only") != 0 || !argv[2][0] || wcslen(argv[2]) > 120)
-        return 2;
+    if (argc != 3 || (wcscmp(argv[1], L"--startup-only") != 0 && wcscmp(argv[1], L"--check-paths") != 0) ||
+        !argv[2][0] || wcslen(argv[2]) > 120) return 2;
+    check_paths = wcscmp(argv[1], L"--check-paths") == 0;
     for (i = 0; argv[2][i]; ++i)
         if (!((argv[2][i] >= L'a' && argv[2][i] <= L'z') ||
               (argv[2][i] >= L'0' && argv[2][i] <= L'9') || argv[2][i] == L'-')) return 2;
@@ -189,11 +208,28 @@ int wmain(int argc, wchar_t **argv)
     swprintf(exe, CAP, L"%ls\\artifacts\\controlled-mcp-pitch\\e79ddb52\\app\\Dn-FamiTracker.exe", repo);
     swprintf(root, CAP, L"%ls\\artifacts\\controlled-pitch-acceptance\\%ls", repo, argv[2]);
     swprintf(fixture, CAP, L"%ls\\fixtureA.ftm", root);
-    if (!safe_path(exe) || !safe_path(fixture) ||
-        !hash_matches(exe, "a5f8c8fb6e0f7c5a1a4c101d06b52f5273ba6803746b1cbac3bc0dec8cc86ac2") ||
-        !hash_matches(fixture, "3941bd2457d74964b885b8c3dddc0f2ccd6440bfaf282c4b211b20a09b08dd3b")) {
+    /* The read-only mode and startup consume exactly the same four guard results.
+     * Never follow an internally rejected path merely to compute a digest. */
+    candidate_path = safe_path(exe, repo);
+    fixture_path = safe_path(fixture, repo);
+    if (candidate_path)
+        candidate_hash = hash_matches(exe, "a5f8c8fb6e0f7c5a1a4c101d06b52f5273ba6803746b1cbac3bc0dec8cc86ac2");
+    if (fixture_path)
+        fixture_hash = hash_matches(fixture, "3941bd2457d74964b885b8c3dddc0f2ccd6440bfaf282c4b211b20a09b08dd3b");
+    accepted = candidate_path && fixture_path && candidate_hash && fixture_hash;
+    if (check_paths) {
+        printf("{\"candidate_path\":%s,\"candidate_hash_checked\":%s,\"candidate_hash\":%s,"
+               "\"fixture_path\":%s,\"fixture_hash_checked\":%s,\"fixture_hash\":%s,\"accepted\":%s}\n",
+               candidate_path ? "true" : "false", candidate_path ? "true" : "false", candidate_hash ? "true" : "false",
+               fixture_path ? "true" : "false", fixture_path ? "true" : "false", fixture_hash ? "true" : "false",
+               accepted ? "true" : "false");
+        free(repo); free(exe); free(root); free(fixture); free(command);
+        return accepted ? 0 : 2;
+    }
+    if (!accepted) {
         puts("{\"event\":\"candidate_or_fixture_refused\",\"ok\":false}"); return 2;
     }
+    input_handle = GetStdHandle(STD_INPUT_HANDLE);
     job = CreateJobObjectW(NULL, NULL);
     memset(&limits, 0, sizeof(limits));
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
