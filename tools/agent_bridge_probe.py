@@ -10,6 +10,7 @@ import sys
 from dnft_mcp_inspection import OPERATIONS, arguments
 import dnft_mcp_pitch as pitch
 import dnft_mcp_cell as cell
+import dnft_mcp_matrix as matrix
 
 
 def main():
@@ -24,17 +25,28 @@ def main():
         'document_id[32 lowercase hex], expected_cell[24 lowercase hex], mask[3 lowercase hex], '
         'patch[24 lowercase hex]. Nonzero 12-bit mask; bit0 selects first byte; note bits paired; '
         'unselected patch bytes zero. Never automatically retry a write; '
-        'lost/invalid reply means outcome unknown: re-read and inspect native history.')
-    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell'), default="status",
+        'lost/invalid reply means outcome unknown: re-read and inspect native history. '
+        'Read-only frame_matrix TRACK[0-63] FRAME[0-255] ROW_START[0-255] '
+        'ROW_END[0-256] CHANNEL_MASK[7 lowercase hex]: inclusive rows, end 256 means '
+        'last row, zero mask means all channels. No clamping, aggregation or legacy '
+        'fallback; follow next_row explicitly. Only frame_matrix uses a 32768-byte '
+        'reply budget; all old commands remain 2048 bytes. Requires updated tracker.')
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix'), default="status",
                         help="read-only query (default: status), or opt-in writing set_pitch/set_cell")
     parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
                         help="local port; defaults to DNFT_BRIDGE_PORT")
     args = parser.parse_args()
     is_cell = args.command == 'set_cell'
+    is_matrix = args.command == 'frame_matrix'
     is_write = args.command in ('set_pitch', 'set_cell')
     boundary = cell if is_cell else pitch
-    if is_cell:
+    if is_matrix:
+        try:
+            matrix_parameters = matrix.positional(args.parameters)
+        except ValueError:
+            parser.error('invalid frame matrix arguments; see --help for strict positional parameters')
+    elif is_cell:
         try:
             pitch_parameters = cell.positional(args.command, args.parameters)
         except ValueError:
@@ -71,19 +83,30 @@ def main():
                 raise ValueError('bridge request exceeds 256 bytes')
             connection.sendall(request)
             response = b""
+            limit = matrix.LIMIT if is_matrix else 2048
             while True:
-                chunk = connection.recv(2049 - len(response))
+                chunk = connection.recv(limit + 1 - len(response))
                 if not chunk:
                     break
                 response += chunk
-                if len(response) > 2048:
-                    raise ValueError("bridge reply exceeds 2048 bytes")
+                if len(response) > limit:
+                    raise ValueError(f"bridge reply exceeds {limit} bytes")
         if not response.endswith(b"\n") or response.count(b"\n") != 1:
             raise ValueError("incomplete or malformed bridge reply")
         raw = response.decode('ascii')
-        result = pitch.decode_reply(raw) if is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw)
+        result = (matrix.decode_reply(raw) if is_matrix else
+                  pitch.decode_reply(raw) if is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
         if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             raise ValueError("invalid bridge reply")
+        if is_matrix:
+            if result['ok'] is True:
+                matrix.clean_reply(matrix_parameters, result)
+            else:
+                matrix.fields(result, 'ok error')
+                if type(result['error']) is not str:
+                    raise ValueError('invalid bridge error')
+                if result['error'] == 'unknown_command':
+                    print(matrix.UPDATED, file=sys.stderr)
         if (is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
             boundary.clean_reply(args.command, pitch_parameters, result)
         if is_write and result['ok'] is False:

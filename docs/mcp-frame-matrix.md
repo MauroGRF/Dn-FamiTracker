@@ -7,7 +7,111 @@ frame-management integration; portable tests do not mean today's executable has
 this command. An old executable returns `unknown_command`: request an updated
 tracker, never silently fall back to per-channel reads.
 
-## Request
+## MCP quick path
+
+Use the additive read-only tool `dnft_frame_matrix`; the previous 14 tools keep
+all their existing schemas, annotations, results and transport budgets.
+
+```json
+{"track":0,"frame":0,"channels":[0,1,2,3,4]}
+```
+
+This selects five channels of one frame with the default matrix view. A 64×5
+frame needs **one MCP call and one native request**, not 80 hidden reads. There
+are no automatic instrument catalog/name, macro or other lookup calls.
+
+| Argument | Contract |
+|---|---|
+| `track`, `frame` | Required strict integers, 0–63 / 0–255 |
+| `row_start` | Strict integer 0–255; omitted means 0; null rejected |
+| `row_end` | Strict integer 0–255; omitted or null means current last row |
+| `channels` | Omitted/null means all; otherwise a nonempty list of unique strict integer indices 0–27, returned sorted |
+| `format` | Exactly `"matrix"` (default) or `"raw"`; null rejected |
+
+Booleans, strings/floats as indices, unknown arguments, empty/duplicate channel
+lists, reversed rows and out-of-range values are rejected before transport when
+locally decidable. Native document-relative bounds still apply: channels must
+exist and explicit endpoints must fit the current pattern length. Nothing is
+silently clamped. Nullable defaults are explicit in the SDK schema, not coercion.
+
+Four endpoint examples (all rows inclusive and zero-based):
+
+```json
+{"track":0,"frame":0}
+{"track":0,"frame":0,"row_end":15}
+{"track":0,"frame":0,"row_start":16}
+{"track":0,"frame":0,"row_start":16,"row_end":31}
+```
+
+For exact bytes instead of matrix text, add `"format":"raw"`. Both views contain
+the native metadata, including `effect_legend`, channel patterns and `next_row`,
+and a `snapshot` reminder about independent pages/identity/no reservation.
+**Matrix adds only `matrix`; raw adds only `encoding` and `data`.** Neither view
+duplicates the complete other view. Follow `next_row` explicitly, preserving the
+end and channel selection; there is no automatic page aggregation or retry.
+
+### Reading the matrix
+
+One self-contained `Legend:` precedes the header and every returned row,
+including empty rows. Rows are labeled `HEX[DEC]`, e.g. `0F[15]`. Headers identify
+native channel index, chip/name from native ID, explicit ID and that channel's
+frame pattern number in hex. IDs/names do not assume conventional channel order
+or instrument validity. Instrument slots are hex, not catalog names.
+
+```text
+row HEX[DEC] | ch0 2A03/Pulse 1 id=0 pattern=07
+00[0] | ... .. . ...
+01[1] | C-4 00 F F06 hidden[2]=F07
+```
+
+Cells have note, instrument, volume, then **all four** effect slots. `...` note
+means **no note**, not silence; `---` halt, `===` release, `^0`–`^3` echo. Only
+canonical noise bytes (pitched note/octave encoding MIDI 16–31) use `0-#`–`F-#`,
+with the label taken from the low four pitch bits. Other noise encodings,
+including MIDI 0–15 aliases, are escaped rather than silently masked down. `..` is empty instrument
+(64), `&&` hold (255), `.` empty volume (16), and `...` empty effect (NONE/0).
+`hidden[n]=` explicitly marks each nonempty zero-based slot beyond
+`effect_columns`. Omitted hidden slots are exactly 00/00 (ID/parameter); slots
+with either a nonzero ID or nonzero parameter are always shown, even alongside
+an `@` escape. Native/raw data still contains all four slots.
+Volume zero and a no-note row remain visible; neither implies silence.
+
+Effects use **only** the native `(chip,id)` legend, so an `H` is not guessed from
+a generic alias table. Missing entries use `#ID:PP` (two-digit hex ID/parameter).
+Unrecognized effect bytes, NONE with nonzero parameter, unknown notes, unusual
+instrument/volume bytes, noncanonical noise and otherwise unrepresentable bytes
+use `@` followed by the **complete 24 lowercase hex cell**, plus visible effects
+and nonempty hidden tags. This escape is authoritative for all twelve bytes;
+no partial note/instrument/volume normalization is displayed. Stored octaves on
+NONE/HALT/RELEASE may be intentional retained editor data, not evidence of
+corruption, and are preserved via escapes. Echo outside 0–3 is also escaped.
+
+### Probe equivalent and errors
+
+```sh
+python3 tools/agent_bridge_probe.py frame_matrix 0 0 0 256 000001f
+python3 tools/agent_bridge_probe.py --help
+```
+
+The probe uses native positional syntax and returns the validated **native raw
+JSON**, not matrix text. Invalid positional input exits 2 before connecting;
+success exits 0 with one JSON line on stdout and empty stderr. Native errors
+exit 1 with their JSON on stdout; transport/validation failures exit 1 with empty
+stdout and bounded diagnostics on stderr. On `unknown_command`, the probe also
+explains on stderr that an updated tracker is required. The MCP tool reports:
+
+> Frame matrix requires an updated tracker; the current executable may predate this command. No legacy fallback was attempted.
+
+Malformed, duplicate-key (at any nesting), truncated, non-ASCII, wrongly framed,
+oversized or inconsistent new replies are rejected. The adapter verifies exact
+requested/resolved range and row-aligned pagination, dimensions, identity shape,
+channel selection/order and metadata bounds, legend ordering/uniqueness/usage
+on matching chips, and exact encoding/lowercase hex length. It does not duplicate
+the native resolver: the returned legend is authoritative, not evidence of
+musical effect compatibility. Unknown fields in new native replies are rejected;
+legacy filtering and write rejection/unknown-outcome classifications are unchanged.
+
+## Native request
 
 ```text
 TOKEN<TAB>frame_matrix TRACK FRAME ROW_START ROW_END CHANNEL_MASK<LF>
@@ -88,7 +192,7 @@ stored ID. Aliases therefore cannot silently change meaning: for example `H`
 can name sweep-up on 2A03, modulation depth on FDS, envelope type on S5B, or a
 VRC7 register port. Empty groups are omitted; an empty page legend is `[]`.
 
-T2 must use `(channel.chip, stored ID)` as the lookup key. An absent entry is
+The MCP renderer uses `(channel.chip, stored ID)` as the lookup key. An absent entry is
 **not permission to guess a generic letter**: use an unambiguous numeric ID/param
 escape or the full `@` + 24-hex cell escape. `EF_NONE`, unused `EF_PORTAOFF`, unknown
 IDs and ambiguous aliases have no entry. In particular NONE+nonzero parameter
@@ -134,6 +238,11 @@ snapshot with a synthetic backing map. It compiles the exact native
 not compile as standalone C++17 on the portable compiler. No modeled resolver is
 substituted. Fixtures verify transport, byte fidelity, paging, metadata errors,
 reply caps, and unchanged synthetic backing fingerprints/read/write counters.
+`tests/test_dnft_mcp_matrix.py` reuses that host/compiler setup through official
+SDK stdio sessions and counted TCP proxies, and separately tests strict untrusted
+reply validation, both views, labels/escapes, errors and probe stdout/stderr/exit.
+The pure boundary/renderer lives in `tools/dnft_mcp_matrix.py`; dispatch and
+transport integration remain in `tools/dnft_mcp.py` and `tools/agent_bridge_probe.py`.
 The synthetic modified flag and counters do **not** prove native pattern
 allocation behavior, MFC integration, lock timing, Windows compilation, or live
 application support. Those require the explicitly deferred native build/live

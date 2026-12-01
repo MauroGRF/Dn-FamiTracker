@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, with_config
 from typing_extensions import NotRequired, TypedDict
@@ -24,6 +24,7 @@ from dnft_bridge_config import ConfigError, bridge_environment, load_config
 from dnft_mcp_inspection import TOOL_OPERATIONS, arguments as validate_arguments, clean_reply
 import dnft_mcp_pitch as pitch
 import dnft_mcp_cell as cell
+import dnft_mcp_matrix as matrix
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -54,6 +55,11 @@ class ReadOnlyMCPServer(MCPServer):
                 pitch.arguments(pitch.TOOL_OPERATIONS[name], arguments)
             except ValueError:
                 raise ToolError(pitch.INVALID) from None
+        if name == 'dnft_frame_matrix':
+            try:
+                matrix.arguments(arguments)
+            except ValueError:
+                raise ToolError(matrix.INVALID) from None
         if name == 'dnft_set_cell':
             try:
                 cell.arguments('set_cell', arguments)
@@ -72,11 +78,17 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     positional = []
     is_pitch = command in pitch.TOOL_OPERATIONS.values()
     is_cell = command == 'set_cell'
+    is_matrix = command == 'frame_matrix'
     is_write = command in ('set_pitch', 'set_cell')
     boundary = cell if is_cell else pitch
     unavailable = boundary.UNKNOWN if is_write else UNAVAILABLE
     not_sent = ('Cell edit not sent. ' if is_cell else 'Pitch edit not sent. ') if is_write else ''
-    if is_cell:
+    if is_matrix:
+        try:
+            positional = [str(value) for value in matrix.arguments(parameters)]
+        except ValueError:
+            raise ToolError(matrix.INVALID) from None
+    elif is_cell:
         try:
             positional = [str(value) for value in cell.arguments(command, parameters)]
             wire_parameters = cell.positional(command, positional)
@@ -109,8 +121,9 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
         raise ToolError(not_sent +
                         "Set a valid DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in the MCP server environment.")
     try:
-        data = pitch.decode_reply(result.stdout) if is_write else json.loads(result.stdout)
-    except (ValueError, TypeError, RecursionError):
+        data = (matrix.decode_reply(result.stdout) if is_matrix else
+                pitch.decode_reply(result.stdout) if is_write else json.loads(result.stdout))
+    except (ValueError, TypeError, UnicodeError, RecursionError):
         raise ToolError(unavailable) from None
     if not isinstance(data, dict):
         raise ToolError(unavailable)
@@ -118,7 +131,17 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
         raise ToolError(boundary.rejection(data))
     if result.returncode != 0 or data.get("ok") is not True:
         code = data.get("error")
+        if is_matrix:
+            if data.keys() != {'ok', 'error'} or data.get('ok') is not False or type(code) is not str:
+                raise ToolError(UNAVAILABLE)
+            if code == 'unknown_command':
+                raise ToolError(matrix.UPDATED)
         raise ToolError(ERRORS.get(code, UNAVAILABLE) if isinstance(code, str) else UNAVAILABLE)
+    if is_matrix:
+        try:
+            return matrix.result(parameters, data)
+        except (ValueError, TypeError, RecursionError):
+            raise ToolError(UNAVAILABLE) from None
     if is_cell:
         try:
             return cell.clean_reply(command, wire_parameters, data)
@@ -157,6 +180,30 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     if data["selected_track"] >= data["track_count"] or data["channel_count"] < 1:
         raise ToolError(UNAVAILABLE)
     return clean
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_frame_matrix(track: Annotated[int, Field(ge=0, le=63)],
+                      frame: Annotated[int, Field(ge=0, le=255)],
+                      row_start: Annotated[int, Field(ge=0, le=255)] = 0,
+                      row_end: Annotated[int, Field(ge=0, le=255)] | None = None,
+                      channels: Annotated[list[Annotated[int, Field(ge=0, le=27)]],
+                                          Field(min_length=1, max_length=28)] | None = None,
+                      format: Literal['matrix', 'raw'] = 'matrix') -> dict[str, object]:
+    """Read one row-aligned frame page (max 512 cells), one native request, no writes.
+
+    Zero-based inclusive rows: omit both endpoints for whole frame; supply only
+    row_end for beginning-to-endpoint; supply only row_start for start-to-end;
+    supply both for a range.
+    row_end null means last; channels omitted/null means all, otherwise nonempty
+    unique indices sorted ascending. No clamping or coercion. Matrix default
+    retains hidden effects and uses full-cell escapes for otherwise lossy bytes;
+    raw returns encoding/data instead. Follow next_row explicitly: no aggregation,
+    catalogs, fallback or retries. Pages independently captured, document_id is
+    not a revision or write reservation. Requires updated tracker (build deferred).
+    """
+    return query_bridge('frame_matrix', track=track, frame=frame, row_start=row_start,
+                        row_end=row_end, channels=channels, format=format)
 
 
 @server.tool(annotations=READ_ONLY)
