@@ -217,5 +217,25 @@ is `artifacts/mcp-complete-cells/01d9e053/app/Dn-FamiTracker.exe`, SHA-256
 `c246015ffc10a60bafac0192873accf2fb5081e0ce161775747587efd521fdea`.
 It has not been launched or live-tested. Live full-cell undo/redo acceptance remains
 separately authorized work; prior manual pitch acceptance is not evidence for the
-new command. The existing `tools/open_tracker_readonly.py` still points to the
-older pitch executable, not this candidate.
+new command.
+
+## Manual candidate opening
+
+Save your work and close the previous tracker normally before opening the candidate
+from a desktop terminal at the repository root:
+
+```sh
+python3 tools/open_tracker_readonly.py --allow-write
+```
+
+This access now targets the verified `01d9e053` candidate. Without `--allow-write`
+it remains read-only. Desktop/audio/Wine environment and private connection settings
+are preserved as before; no tracker is started by the preparation/tests themselves.
+The old executable remains at
+`artifacts/controlled-mcp-pitch/e79ddb52/app/Dn-FamiTracker.exe`.
+
+Use a disposable module containing an existing instrument. Confirm that the
+candidate and module are open before authorizing any MCP write test. Refresh or
+reconnect the MCP server if the client still shows the old tool listing;
+`dnft_set_cell` must be available. Do not use the unrelated launcher's default
+executable as evidence that this candidate was opened.

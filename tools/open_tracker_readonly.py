@@ -8,7 +8,7 @@ from dnft_bridge_config import bridge_environment, load_config
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Open the candidate read-only by default.',
+    parser = argparse.ArgumentParser(description='Open complete-cell candidate 01d9e053 read-only by default.',
                                      allow_abbrev=False)
     parser.add_argument('--allow-write', action='store_true',
                         help='Permit writes in the child native environment only (default: read-only).')
@@ -20,7 +20,7 @@ def main():
     env = bridge_environment(config, base)
     if args.allow_write:
         env['DNFT_BRIDGE_ALLOW_WRITE'] = '1'
-    exe = repo / 'artifacts/controlled-mcp-pitch/e79ddb52/app/Dn-FamiTracker.exe'
+    exe = repo / 'artifacts/mcp-complete-cells/01d9e053/app/Dn-FamiTracker.exe'
     os.execvpe('wine', ['wine', str(exe)], env)
 
 

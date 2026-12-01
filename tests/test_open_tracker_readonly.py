@@ -57,7 +57,7 @@ class OpenTrackerTests(unittest.TestCase):
             expected['DNFT_BRIDGE_ALLOW_WRITE'] = '1'
         execute.assert_called_once_with(
             'wine', ['wine', str(TOOLS.parent /
-                               'artifacts/controlled-mcp-pitch/e79ddb52/app/Dn-FamiTracker.exe')],
+                               'artifacts/mcp-complete-cells/01d9e053/app/Dn-FamiTracker.exe')],
             expected)
 
     def test_default_preserves_desktop_and_removes_inherited_bridge_settings(self):
