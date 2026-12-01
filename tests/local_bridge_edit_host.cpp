@@ -41,7 +41,34 @@ struct Document {
     unsigned int GetPatternLength(unsigned int) const { return 256; }
     unsigned int GetFrameCount(unsigned int) const { return 256; }
     unsigned int GetPatternAtFrame(unsigned int, unsigned int, unsigned int) const { return 0; }
-    int GetChannelType(unsigned int c) const { return c == 3 ? CHANID_NOISE : c == 4 ? CHANID_DPCM : CHANID_SQUARE1; }
+    int GetChannelType(unsigned int c) const {
+        return c == 3 ? CHANID_NOISE : c == 4 ? CHANID_DPCM : c == 5 ? CHANID_VRC7_CH1 :
+            c == 6 ? CHANID_MMC5_VOICE : CHANID_SQUARE1;
+    }
+    // Explicit model, NOT the production MFC CTrackerChannel helpers. Occupied
+    // slots: 0=2A03, 1=VRC7, 2=FDS. Model only the compatibility cases under test.
+    const char *ValidateCell(const LocalAgentEdit::Request &r, const stChanNote &n) const {
+        if (!r.cell) return nullptr;
+        if ((r.mask & 4) && n.Instrument != MAX_INSTRUMENTS) {
+            if (n.Instrument > 2) return "inapplicable";
+            if (r.channel == 4 ? n.Instrument != 0 : r.channel == 5 ? n.Instrument != 1 : n.Instrument == 1)
+                return "inapplicable";
+        }
+        for (int slot = 0; slot < MAX_EFFECT_COLUMNS; ++slot) {
+            if (!(r.mask & (0x30U << (2 * slot)))) continue;
+            bool compatible = false;
+            switch (n.EffNumber[slot]) {
+            case EF_NONE: case EF_SPEED: case EF_JUMP: case EF_SKIP: case EF_HALT: case EF_DELAY:
+                compatible = true; break;
+            case EF_GROOVE: compatible = n.EffParam[slot] < MAX_GROOVE; break;
+            case EF_PORTAMENTO: compatible = r.channel != 4; break;
+            case EF_DPCM_PITCH: compatible = r.channel == 4 && n.EffParam[slot] <= 15; break;
+            default: break;
+            }
+            if (!compatible) return "inapplicable";
+        }
+        return nullptr;
+    }
     int GetChipType(unsigned int) const { return 0; }
     unsigned int GetEffColumns(unsigned int, unsigned int) const { return 0; }
     unsigned int GetSongTempo(unsigned int) const { return 150; }
@@ -143,7 +170,8 @@ int main()
                 }
                 return std::string("{\"ok\":true}");
             }
-            if (r.kind != LocalAgentInspection::Kind::EditContext && r.kind != LocalAgentInspection::Kind::SetPitch)
+            if (r.kind != LocalAgentInspection::Kind::EditContext && r.kind != LocalAgentInspection::Kind::SetPitch &&
+                r.kind != LocalAgentInspection::Kind::SetCell)
                 return LocalAgentInspection::Snapshot<stChanNote>(r, doc);
             if (doc.mode == 9) return LocalAgentEdit::Error("busy");
             if (doc.mode == 10) return LocalAgentEdit::Error("not_loaded");
@@ -151,6 +179,7 @@ int main()
             stChanNote before, after;
             if (auto *error = LocalAgentEdit::Prepare(r.edit, doc, before, after)) return LocalAgentEdit::Error(error);
             if (!r.edit.write) return LocalAgentEdit::Context(r.edit, doc, before);
+            if (auto *error = doc.ValidateCell(r.edit, after)) return LocalAgentEdit::Error(error);
             auto reply = LocalAgentEdit::Result(r.edit, before, after);
             if (before == after) return reply;
             try {

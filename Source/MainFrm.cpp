@@ -1804,7 +1804,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				if (!doc->IsFileLoaded())
 					return request.kind == LocalAgentInspection::Kind::Status ?
 						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
-				if (request.kind == LocalAgentInspection::Kind::EditContext || request.kind == LocalAgentInspection::Kind::SetPitch)
+				if (request.kind == LocalAgentInspection::Kind::EditContext || request.kind == LocalAgentInspection::Kind::SetPitch ||
+					request.kind == LocalAgentInspection::Kind::SetCell)
 					return AgentPitchRequest(request.edit, *doc);
 				if (LocalAgentInspection::IsInstrumentRequest(request.kind)) {
 					LocalAgentInspection::NativeInstrumentProvider provider(*doc->GetInstrumentManager());
@@ -2939,6 +2940,29 @@ bool CMainFrame::InvalidateAgentHistory()
 	return true;
 }
 
+namespace {
+// MFC-dependent channel/document checks intentionally stay outside the portable core.
+const char *ValidateAgentCell(const LocalAgentEdit::Request &r, const CFamiTrackerDoc &doc, const stChanNote &after)
+{
+	if (!r.cell) return nullptr;
+	auto *channel = doc.GetChannel(r.channel);
+	if (!channel) return "inapplicable";
+	if ((r.mask & 4) && after.Instrument != MAX_INSTRUMENTS) {
+		if (!doc.IsInstrumentUsed(after.Instrument)) return "inapplicable";
+		auto type = doc.GetInstrumentType(after.Instrument);
+		if ((doc.GetChannelType(r.channel) == CHANID_DPCM && type != INST_2A03) ||
+			!channel->IsInstrumentCompatible(after.Instrument, type)) return "inapplicable";
+	}
+	for (int slot = 0; slot < MAX_EFFECT_COLUMNS; ++slot) {
+		if (!(r.mask & (0x30U << (2 * slot)))) continue;
+		// Check range defensively before the helper (which throws on unknown IDs).
+		if (after.EffNumber[slot] >= EF_COUNT) return "out_of_range";
+		if (!channel->IsEffectCompatible(after.EffNumber[slot], after.EffParam[slot])) return "inapplicable";
+	}
+	return nullptr;
+}
+}
+
 std::string CMainFrame::AgentPitchRequest(const LocalAgentEdit::Request &request, CFamiTrackerDoc &doc)
 {
 	// Called only under the existing UI-thread LockDocument(0)/RAII guard.
@@ -2949,6 +2973,7 @@ std::string CMainFrame::AgentPitchRequest(const LocalAgentEdit::Request &request
 		if (const char *error = LocalAgentEdit::Prepare(request, doc, before, after))
 			return LocalAgentEdit::Error(error);
 		if (!request.write) return LocalAgentEdit::Context(request, doc, before);
+		if (const char *error = ValidateAgentCell(request, doc, after)) return LocalAgentEdit::Error(error);
 		reply = LocalAgentEdit::Result(request, before, after); // Allocate response BEFORE mutation.
 		if (before == after) return reply; // No capacity changes, redo truncation or history entry.
 		m_history->PrepareCapacity(); // May throw; logical history and document remain unchanged.

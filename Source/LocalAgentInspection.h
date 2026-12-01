@@ -7,7 +7,7 @@
 #include <string>
 
 namespace LocalAgentInspection {
-enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch };
+enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell };
 struct Request {
 	Kind kind = Kind::Status;
 	LocalAgentEdit::Request edit;
@@ -23,8 +23,8 @@ inline const char *Parse(const std::string &text, Request &request)
 {
 	auto space = text.find(' ');
 	auto verb = text.substr(0, space);
-	if (verb == "edit_context" || verb == "set_pitch") {
-		request.kind = verb == "set_pitch" ? Kind::SetPitch : Kind::EditContext;
+	if (verb == "edit_context" || verb == "set_pitch" || verb == "set_cell") {
+		request.kind = verb == "set_cell" ? Kind::SetCell : verb == "set_pitch" ? Kind::SetPitch : Kind::EditContext;
 		return LocalAgentEdit::Parse(text, request.edit);
 	}
 	unsigned int count = 0;

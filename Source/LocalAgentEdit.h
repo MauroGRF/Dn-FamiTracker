@@ -12,7 +12,9 @@ struct Address {
 	unsigned int track = 0, channel = 0, pattern = 0, row = 0;
 };
 struct Request : Address {
-	bool write = false, allowWrite = false;
+	bool write = false, allowWrite = false, cell = false;
+	unsigned int mask = 0;
+	std::array<unsigned char, 12> patch {};
 	std::string identity;
 	std::array<unsigned char, 12> before {};
 	unsigned int note = 0, octave = 0;
@@ -56,7 +58,8 @@ inline const char *Parse(const std::string &text, Request &r)
 		if (end == std::string::npos) break;
 		start = end + 1;
 	}
-	r.write = fields[0] == "set_pitch";
+	r.cell = fields[0] == "set_cell";
+	r.write = r.cell || fields[0] == "set_pitch";
 	if (fields[0] != "edit_context" && !r.write) return "unknown_command";
 	if (count != (r.write ? 9U : 5U)) return "malformed";
 	if (!Decimal(fields[1], r.track) || !Decimal(fields[2], r.channel) ||
@@ -70,7 +73,21 @@ inline const char *Parse(const std::string &text, Request &r)
 		r.before[i] = static_cast<unsigned char>(high * 16 + low);
 	}
 	r.identity = fields[5];
-	return Decimal(fields[7], r.note) && Decimal(fields[8], r.octave) ? nullptr : "malformed";
+	if (!r.cell) return Decimal(fields[7], r.note) && Decimal(fields[8], r.octave) ? nullptr : "malformed";
+	if (fields[7].size() != 3 || fields[8].size() != 24) return "malformed";
+	r.mask = 0;
+	for (char c : fields[7]) {
+		if (Hex(c) < 0) return "malformed";
+		r.mask = r.mask * 16 + Hex(c);
+	}
+	if (!r.mask || ((r.mask & 3) != 0 && (r.mask & 3) != 3)) return "malformed";
+	for (size_t i = 0; i < r.patch.size(); ++i) {
+		int high = Hex(fields[8][2 * i]), low = Hex(fields[8][2 * i + 1]);
+		if (high < 0 || low < 0) return "malformed";
+		r.patch[i] = static_cast<unsigned char>(high * 16 + low);
+		if (!(r.mask & (1U << i)) && r.patch[i]) return "malformed";
+	}
+	return nullptr;
 }
 inline bool TonalChannel(int id)
 {
@@ -121,6 +138,32 @@ template<class Doc> bool InRange(const Address &r, const Doc &doc)
 		r.channel < MAX_CHANNELS && r.pattern < MAX_PATTERN && r.row < MAX_PATTERN_LENGTH &&
 		r.row < doc.GetPatternLength(r.track);
 }
+// Numeric validation is portable. Instrument occupancy/type and effect compatibility
+// require the locked native adapter, and must run before capacity/history changes.
+inline const char *ValidateCell(const Request &r, int channel, const std::array<unsigned char, 12> &raw)
+{
+	if (r.mask & 3) {
+		if (!TonalChannel(channel) && channel != CHANID_NOISE && channel != CHANID_DPCM)
+			return "inapplicable";
+		const auto note = raw[0], octave = raw[1];
+		if (note == NONE || note == RELEASE || note == HALT) {
+			if (octave != 0) return "out_of_range";
+		}
+		else if (note == ECHO) {
+			if (octave > ECHO_BUFFER_LENGTH) return "out_of_range";
+		}
+		else {
+			if (note < 1 || note > 12 || octave > 7) return "out_of_range";
+			if (channel == CHANID_NOISE && (MIDI_NOTE(octave, note) < 16 || MIDI_NOTE(octave, note) > 31))
+				return "out_of_range";
+		}
+	}
+	if ((r.mask & 4) && raw[2] > MAX_INSTRUMENTS) return "out_of_range";
+	if ((r.mask & 8) && raw[3] > MAX_VOLUME) return "out_of_range";
+	for (int slot = 0; slot < MAX_EFFECT_COLUMNS; ++slot)
+		if ((r.mask & (0x30U << (2 * slot))) && raw[4 + 2 * slot] >= EF_COUNT) return "out_of_range";
+	return nullptr;
+}
 // Caller holds the UI/document lock. Read access is nonallocating. Equality is the native
 // note operator, including every hidden effect; never a padding-sensitive memcmp.
 template<class Note, class Doc>
@@ -130,11 +173,19 @@ const char *Prepare(const Request &r, const Doc &doc, Note &before, Note &after)
 	if (doc.AgentLifetime()->identity.empty()) return "identity_failed";
 	if (!InRange(r, doc)) return "out_of_range";
 	if (r.write && r.identity != doc.AgentLifetime()->identity) return "conflict";
-	if (r.write && (r.note < 1 || r.note > 12 || r.octave > 7)) return "out_of_range";
+	if (r.write && !r.cell && (r.note < 1 || r.note > 12 || r.octave > 7)) return "out_of_range";
 	if (!doc.ReadPatternNote(r.track, r.pattern, r.channel, r.row, &before)) return "snapshot_failed";
 	after = before;
 	if (!r.write) return nullptr;
 	if (!(before == Decode<Note>(r.before))) return "conflict";
+	if (r.cell) {
+		auto merged = r.before;
+		for (size_t i = 0; i < merged.size(); ++i)
+			if (r.mask & (1U << i)) merged[i] = r.patch[i];
+		if (auto *error = ValidateCell(r, doc.GetChannelType(r.channel), merged)) return error;
+		after = Decode<Note>(merged);
+		return nullptr;
+	}
 	if (!TonalChannel(doc.GetChannelType(r.channel)) || before.Note < 1 || before.Note > 12 || before.Octave > 7)
 		return "inapplicable";
 	after.Note = static_cast<unsigned char>(r.note);
