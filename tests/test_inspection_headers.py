@@ -26,7 +26,8 @@ class InspectionHeaderTests(unittest.TestCase):
 int main() {
     LocalAgentInspection::Request request;
     return LocalAgentInspection::Parse("notes 0 0 0 0", request) ||
-           LocalAgentInspection::Parse("instruments 0", request) ? 1 : 0;
+           LocalAgentInspection::Parse("instruments 0", request) ||
+           LocalAgentInspection::Parse("frame_matrix 0 0 0 256 0000000", request) ? 1 : 0;
 }
 ''', encoding='utf-8')
             build = subprocess.run(['g++', '-std=c++17', '-Wall', '-Wextra', '-Werror',

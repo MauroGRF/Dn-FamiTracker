@@ -3,14 +3,16 @@
 #pragma once
 #include "FamiTrackerTypes.h"
 #include "LocalAgentEdit.h"
+#include "LocalAgentFrameInspection.h"
 #include <algorithm>
 #include <string>
 
 namespace LocalAgentInspection {
-enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell };
+enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix };
 struct Request {
 	Kind kind = Kind::Status;
 	LocalAgentEdit::Request edit;
+	LocalAgentFrameInspection::Request matrix;
 	unsigned int track = 0, channel = 0, pattern = 0, start = 0;
 	unsigned int slot = 0, selector = 0;
 };
@@ -23,6 +25,10 @@ inline const char *Parse(const std::string &text, Request &request)
 {
 	auto space = text.find(' ');
 	auto verb = text.substr(0, space);
+	if (verb == "frame_matrix") {
+		request.kind = Kind::FrameMatrix;
+		return LocalAgentFrameInspection::Parse(text, request.matrix);
+	}
 	if (verb == "edit_context" || verb == "set_pitch" || verb == "set_cell") {
 		request.kind = verb == "set_cell" ? Kind::SetCell : verb == "set_pitch" ? Kind::SetPitch : Kind::EditContext;
 		return LocalAgentEdit::Parse(text, request.edit);

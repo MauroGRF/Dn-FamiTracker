@@ -98,6 +98,8 @@ class MusicalTests(unittest.TestCase):
                  ('context 0 0 ', 'malformed'), ('context 0 0 extra', 'malformed'),
                  ('context 65536 0', 'malformed'), ('context 0 0\r', 'malformed'),
                  ('notes 0 0 0 0\x00', 'malformed'),
+                 ('notes 0 0 0 0 0000000', 'malformed'),
+                 ('notes 0 0 0 0000000', 'malformed'),
                  ('context 2 0', 'out_of_range'), ('context 0 5', 'out_of_range'),
                  ('order 0 5 0', 'out_of_range'), ('order 0 0 19', 'out_of_range'),
                  ('notes 2 0 0 0', 'out_of_range'), ('notes 0 5 0 0', 'out_of_range'),

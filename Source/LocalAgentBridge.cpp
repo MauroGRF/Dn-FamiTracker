@@ -192,7 +192,8 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 						if (error) s.output = LocalAgentInspection::Error(error);
 						else if (command == "status") s.output = snapshot();
 						else s.output = inspect ? inspect(request) : LocalAgentInspection::Error("not_loaded");
-						if (s.output.empty() || s.output.size() >= MaxReply ||
+						const size_t replyLimit = !error && request.kind == LocalAgentInspection::Kind::FrameMatrix ? 32768 : MaxReply;
+						if (s.output.empty() || s.output.size() >= replyLimit ||
 							s.output.find_first_of("\r\n") != std::string::npos)
 							s.output = "{\"ok\":false,\"error\":\"snapshot_failed\"}";
 						s.output += '\n';

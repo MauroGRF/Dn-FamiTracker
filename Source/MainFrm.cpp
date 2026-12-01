@@ -1804,6 +1804,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				if (!doc->IsFileLoaded())
 					return request.kind == LocalAgentInspection::Kind::Status ?
 						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
+				if (request.kind == LocalAgentInspection::Kind::FrameMatrix)
+					return LocalAgentFrameInspection::Snapshot<stChanNote>(request.matrix, *doc, GetEffectFromChar);
 				if (request.kind == LocalAgentInspection::Kind::EditContext || request.kind == LocalAgentInspection::Kind::SetPitch ||
 					request.kind == LocalAgentInspection::Kind::SetCell)
 					return AgentPitchRequest(request.edit, *doc);
