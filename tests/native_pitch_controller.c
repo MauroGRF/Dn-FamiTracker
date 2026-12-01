@@ -16,6 +16,8 @@ static PROCESS_INFORMATION child;
 static HWND main_window;
 static int modal_failure, dismissed;
 static ULONGLONG deadline;
+static DWORD input_idle_result, input_idle_error;
+static const char *main_class_kind = "none", *readiness_failure = "none";
 
 /* Resolve BCrypt exclusively in the system directory, without extra link flags. */
 static int hash_matches(const wchar_t *path, const char *expected)
@@ -125,6 +127,11 @@ static BOOL CALLBACK dialog_child(HWND window, LPARAM data)
     return TRUE;
 }
 
+static int is_main_class(const wchar_t *cls)
+{
+    return wcscmp(cls, L"AfxFrameOrView140s") == 0 ? 1 : wcsncmp(cls, L"Afx:", 4) == 0 ? 2 : 0;
+}
+
 static BOOL CALLBACK owned_window(HWND window, LPARAM unused)
 {
     DWORD pid = 0;
@@ -146,31 +153,54 @@ static BOOL CALLBACK owned_window(HWND window, LPARAM unused)
             modal_failure = 1;
             puts("{\"event\":\"unknown_owned_modal\",\"ok\":false}");
         }
-    } else if (wcsncmp(cls, L"Afx:", 4) == 0 && GetWindow(window, GW_OWNER) == NULL) {
+    } else if (is_main_class(cls) && GetWindow(window, GW_OWNER) == NULL) {
         main_window = window;
+        main_class_kind = is_main_class(cls) == 1 ? "mfc_frame_140s" : "afx_dynamic";
     }
     return TRUE;
 }
 
+static void readiness_fields(void)
+{
+    printf(",\"main_class_kind\":\"%s\",\"input_idle_result\":%lu", main_class_kind, (unsigned long)input_idle_result);
+    if (input_idle_result == WAIT_FAILED) printf(",\"input_idle_error\":%lu", (unsigned long)input_idle_error);
+}
+
 static int close_child(void)
 {
-    DWORD code, pid = 0;
+    DWORD pre_wait = WaitForSingleObject(child.hProcess, 0), pre_code = 0, post_code = 0;
+    BOOL pre_ok = GetExitCodeProcess(child.hProcess, &pre_code), post_ok;
+    DWORD pre_error = pre_ok ? 0 : GetLastError(), post_error, pid = 0;
     DWORD_PTR result;
+    const char *method = "already_exited";
     int forced = 0;
-    if (!GetExitCodeProcess(child.hProcess, &code) || code == STILL_ACTIVE) {
+    if (!pre_ok || pre_code == STILL_ACTIVE) {
         if (main_window) GetWindowThreadProcessId(main_window, &pid);
-        if (main_window && pid == child.dwProcessId)
+        if (main_window && pid == child.dwProcessId) {
+            method = "wm_close";
             SendMessageTimeoutW(main_window, WM_CLOSE, 0, 0,
                 SMTO_ABORTIFHUNG | SMTO_BLOCK, 500, &result);
+        }
         if (WaitForSingleObject(child.hProcess, 5000) != WAIT_OBJECT_0) {
             forced = 1;
+            method = "terminate";
             TerminateProcess(child.hProcess, 91); /* ONLY the retained owned HANDLE. */
             WaitForSingleObject(child.hProcess, 2000);
         }
     }
+    post_ok = GetExitCodeProcess(child.hProcess, &post_code);
+    post_error = post_ok ? 0 : GetLastError();
+    printf("{\"event\":\"closed\",\"forced\":%s,\"readiness_failure\":\"%s\",\"closure_method\":\"%s\","
+           "\"pre_wait_result\":%lu,\"pre_signaled\":%s,\"pre_active\":%s,\"pre_exit_valid\":%s,\"post_exit_valid\":%s",
+           forced ? "true" : "false", readiness_failure, method, (unsigned long)pre_wait,
+           pre_wait == WAIT_OBJECT_0 ? "true" : "false", pre_wait == WAIT_TIMEOUT ? "true" : "false",
+           pre_ok ? "true" : "false", post_ok ? "true" : "false");
+    printf(",\"pre_exit_%s\":%lu,\"post_exit_%s\":%lu", pre_ok ? "code" : "error",
+           (unsigned long)(pre_ok ? pre_code : pre_error), post_ok ? "code" : "error",
+           (unsigned long)(post_ok ? post_code : post_error));
+    readiness_fields(); puts("}");
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);
-    printf("{\"event\":\"closed\",\"forced\":%s}\n", forced ? "true" : "false");
     return forced;
 }
 
@@ -259,7 +289,8 @@ int wmain(int argc, wchar_t **argv)
     /* The number is diagnostic only: it is NEVER a Linux signal target. */
     printf("{\"event\":\"started\",\"windows_pid\":%lu}\n", (unsigned long)child.dwProcessId);
     deadline = GetTickCount64() + 60000;
-    WaitForInputIdle(child.hProcess, 10000);
+    input_idle_result = WaitForInputIdle(child.hProcess, 10000);
+    if (input_idle_result == WAIT_FAILED) input_idle_error = GetLastError();
     for (i = 0; i < 200 && !main_window && !modal_failure; ++i) {
         if (WaitForSingleObject(child.hProcess, 0) == WAIT_OBJECT_0) break;
         EnumWindows(owned_window, 0);
@@ -268,7 +299,9 @@ int wmain(int argc, wchar_t **argv)
     if (!main_window || modal_failure) failure = 1;
     if (!failure) { Sleep(500); EnumWindows(owned_window, 0); }
     if (modal_failure) failure = 1;
-    if (!failure) puts("{\"event\":\"ready\",\"ok\":true}");
+    if (failure) readiness_failure = modal_failure ? "modal_failure" :
+        WaitForSingleObject(child.hProcess, 0) == WAIT_OBJECT_0 ? "child_exited" : "main_window_missing";
+    if (!failure) { printf("{\"event\":\"ready\",\"ok\":true"); readiness_fields(); puts("}"); }
     while (!failure && GetTickCount64() < deadline) {
         EnumWindows(owned_window, 0);
         if (modal_failure || WaitForSingleObject(child.hProcess, 0) == WAIT_OBJECT_0) { failure = 1; break; }

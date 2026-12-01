@@ -3,8 +3,8 @@
 **`--startup-only` now implements one native startup/observation/close transaction.**
 It is not a pitch-edit acceptance runner. The implementation is cross-compiled
 and tested through fakes; the worker has launched **zero** Wine, Xvfb, controller,
-or tracker processes. Narrow parent review and host-input guard observations must
-precede the next P1 attempt. No production bridge, MCP adapter, launcher, settings
+or tracker processes. Narrow readiness-delta review and explicit new-controller
+hash binding must precede the next P1 attempt. No production bridge, MCP adapter, launcher, settings
 or audio code is changed.
 
 ## Confirmed guard false positive and bounded correction
@@ -39,7 +39,7 @@ hash booleans, `*_hash_checked`, and `accepted`; exit 0 means the guard passed,
 (`hash_checked:false`); exit 2 refuses. Invalid invocation/module validation also
 refuses before filesystem guard reporting. No arbitrary paths or selectors exist.
 
-**Binding gate completed:** the parent inspected the controller delta, independently
+**Previous guard binding completed:** the parent inspected the controller delta, independently
 hashed the rebuilt PE and explicitly bound Python `CONTROLLER_SHA256` to
 `5b6dd92057f5da32e0fe05385307d5bca5745a8c5a0f3362885ab390e5bd20a5`, matching
 `artifacts/controlled-pitch-acceptance/build/trusted-repo-guard01-build.json`.
@@ -47,8 +47,10 @@ No digest was auto-adopted. Independent static review found no code blocker;
 its stale-binding documentation finding is corrected here. Parent job15 then
 passed the native positive case but FAILED the intended native negative case,
 as detailed below. Prepared fixtures, failed startup01 evidence and all native
-results remain preserved. The C source/PE and bound digest are unchanged by this
-host-only correction; no new compilation or rebinding is needed.
+results remain preserved. The host-only correction in 3436690c did not change
+that C source/PE or binding. The parent has now inspected the readiness delta, independently verified its new PE
+and explicitly rebound Python to `30cc339be1551c1de506a252c8d08c9b16ce86ae476bf604c0bb7a3a910a396f`.
+Independent static review accepted the delta. The single fresh startup03 attempt then FAILED (helper exit 1, 17.899 seconds): the child was already signaled with exit code 3 before cleanup. No further native attempt is authorized in this stopped diagnostic cycle.
 
 ## POSIX file-link refusal: host layer, not a relabeled native pass
 
@@ -88,21 +90,75 @@ narrow review, expected outcomes are normal return and ValueError respectively;
 the parent completed both actual host observations: valid inputs accepted and the same POSIX link rejected, with target/link bytes and timestamps unchanged and zero Wine processes. Do not rerun the already-passed
 native positive or relabel the failed native negative. Host rejection plus the
 existing native positive validates the revised dual-layer pipeline, not native
-Win32 detection of POSIX links. P1 startup02 has not run or passed.
+Win32 detection of POSIX links. Parent startup02/job16 then FAILED, exit 1 in
+19.094s: guards passed, child started, no ready event, then closed; no SDK/edit.
+The old closed event discarded HANDLE/exit information and cannot establish
+spontaneous exit rather than controller cleanup. Both failed roots stay preserved.
 
-## Parent invocation after narrow review and host observations
+## Bounded readiness hypothesis and retained-HANDLE observations
 
-After successful parent host observations, use this fresh root, not startup01:
+Parent static inspection of the fixed a5f8c8... candidate found ASCII
+`AfxFrameOrView140s`, plus dynamic `Afx:%p:%x` and `Afx:%p:%x:%p:%p:%p`
+formats; UTF16 class literals were absent. This supports an exact additional
+classifier branch, **not proof of the actual runtime window class**. No custom
+class mismatch or missing DLL is established. The controller now accepts ONLY
+exact `AfxFrameOrView140s` or its previous `Afx:` prefix, still gated by the
+retained child's PID, visibility and no owner. No broader MFC prefix or selector,
+extra window enumeration, timing, modal policy or cleanup change is introduced.
+
+Existing ready/closed JSON events add only this bounded observability schema:
+
+| Field | Type / meaning |
+| --- | --- |
+| main_class_kind | `mfc_frame_140s` / `afx_dynamic` / `none`; last accepted classifier branch, never raw class/title |
+| input_idle_result | DWORD result of the existing 10000ms WaitForInputIdle: 0 success, 258 timeout, 4294967295 WAIT_FAILED |
+| input_idle_error | DWORD immediate GetLastError, queried/emitted ONLY for WAIT_FAILED |
+| readiness_failure | Closed only: `none` / `child_exited` / `modal_failure` / `main_window_missing`; sampled at readiness failure, modal flag takes precedence |
+| pre_wait_result | Closed only: retained HANDLE zero-time WaitForSingleObject result |
+| pre_signaled / pre_active | Strict booleans from pre_wait_result == 0 / == 258; both false for an unknown/failed wait |
+| pre_exit_valid / post_exit_valid | Strict booleans: GetExitCodeProcess succeeded before cleanup / after existing close attempts |
+| pre_exit_code / post_exit_code | DWORD, present only for the corresponding successful query |
+| pre_exit_error / post_exit_error | DWORD immediate GetLastError, present only for the corresponding failed query |
+| closure_method | `already_exited` / `wm_close` / `terminate`; actual existing operation attempted, not a success claim |
+
+Ready carries class kind and input-idle fields. Closed carries all applicable
+fields above plus its unchanged forced boolean. All process samples and the closed
+record occur BEFORE CloseHandle. No new event/classification is added. Exit code
+259 (STILL_ACTIVE) **alone is not evidence of an active process**; use the wait
+observation. `already_exited` means no WM_CLOSE/TerminateProcess was issued; exit
+can also be observed during the existing 5s wait, so consult the pre flags rather
+than assuming it had exited before cleanup. `terminate` retains forced failure.
+Python copies only these optional fields into sanitized startup.json controller
+records; DWORDs require exact int (not bool), 0..4294967295, booleans exact bool,
+and enums the listed strings. Malformed diagnostics reject before event/state
+mutation; arbitrary titles, class strings and other payload data are not logged.
+Old events without these optional fields retain their previous behavior.
+
+RED: 48 tests, two intended failures: the actual old C predicate returned 0 for
+the standard frame class; public fake protocol discarded the new observations.
+All prior 46 passed. GREEN: 48/48 in 1.421s, no harness corrections. Additional
+validator branches have GREEN evidence, not independent per-rule RED. Extracted
+C proves classifier behavior and legacy/negative cases only; protocol tests use
+fake pipes, not Wine. MinGW -Wall -Wextra -Werror build succeeded once; no native
+execution. Evidence/hashes: `build/readiness-class01-build.json` under the acceptance
+artifacts. The parent explicitly rebound Python to `30cc339be1551c1de506a252c8d08c9b16ce86ae476bf604c0bb7a3a910a396f` after reviewing the delta and independently hashing the PE; no digest was auto-adopted. The parent reran 48/48 focused tests successfully; actual runtime class and successful P1 remain unproved. Startup03 recorded `main_class_kind:none`, `readiness_failure:child_exited`, `pre_wait_result:0`, `pre_signaled:true`, `pre_active:false`, valid pre/post exit codes both 3, and `closure_method:already_exited`. The process had terminated before cleanup; no WM_CLOSE/forced termination caused this failure. Application exit code 3 is not, by itself, a root-cause diagnosis or Win32 path error. No SDK call or editing occurred. Preserve `native-e79ddb52-startup03/startup.json`; further work in this cycle is source-only.
+
+## Completed startup03 invocation — failed; do not rerun
+
+The host observations already passed. After narrow delta review, explicit PE
+binding and parent static verification, use this fresh root, never either failed root:
 
 ```sh
-artifacts/mcp-venv/bin/python tools/native_pitch_acceptance.py --startup-only --root artifacts/controlled-pitch-acceptance/native-e79ddb52-startup02
+artifacts/mcp-venv/bin/python tools/native_pitch_acceptance.py --startup-only --root artifacts/controlled-pitch-acceptance/native-e79ddb52-startup03
 ```
 
 Do **not** pre-create that root or run `--prepare` against it first. Startup-only
 constructs its own fixtures. Every existing root, including a failed earlier run,
 is refused without mutation. Preserve failures rather than reusing their prefix.
 The prior `prepared-e79ddb52` fixtures/manifest remain unchanged and are not used
-as a runtime working directory.
+as a runtime working directory. One parent attempt only, SAME 115s/C deadlines,
+no SDK retry, broader modal clicks, display/prefix fallback or timeout increase.
+If the same unexplained failure recurs, stop rather than begin another blind loop.
 
 | Result | Exit | Public output / evidence |
 | --- | ---: | --- |
@@ -258,7 +314,7 @@ path; S6 records incremental tests and the failed native negative honestly. Pare
 already explicitly bound `CONTROLLER_SHA256` to the unchanged
 `5b6dd92057f5da32e0fe05385307d5bca5745a8c5a0f3362885ab390e5bd20a5` and accepted the
 C guard by independent static review. This Python addition has passed narrow
-review and actual host observations. The second P1 attempt passed the guards and created the candidate process, but that process exited before readiness (19.094 seconds; helper exit 1), with no SDK reads or edits. The Windows child exit code was not recorded. P1 remains FAILED; no automatic retry.
+review and actual host observations. The second P1 attempt passed the guards and created the candidate process, but readiness was not recognized (19.094 seconds; helper exit 1), with no SDK reads or edits. Its final closed event may represent an early child exit or controller-initiated cleanup. The Windows child exit code and pre-cleanup state were discarded; neither spontaneous exit nor successful MFC initialization is established. P1 remains FAILED; no automatic retry.
 S1–S3/S5 editing, preservation, conflicts, no-op/undo/redo, B1/B2 and replacement
 load remain entirely outside this startup-only unit; full S1–S6 acceptance is NOT
 RUN. No source inspection, fakes, compilation or tool availability substitutes

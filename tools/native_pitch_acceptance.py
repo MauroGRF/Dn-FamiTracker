@@ -32,7 +32,7 @@ BASE = REPO / 'artifacts/controlled-pitch-acceptance'
 CANDIDATE = REPO / 'artifacts/controlled-mcp-pitch/e79ddb52/app/Dn-FamiTracker.exe'
 CANDIDATE_SHA256 = 'a5f8c8fb6e0f7c5a1a4c101d06b52f5273ba6803746b1cbac3bc0dec8cc86ac2'
 CONTROLLER = BASE / 'build/native_pitch_controller.exe'
-CONTROLLER_SHA256 = '5b6dd92057f5da32e0fe05385307d5bca5745a8c5a0f3362885ab390e5bd20a5'
+CONTROLLER_SHA256 = '30cc339be1551c1de506a252c8d08c9b16ce86ae476bf604c0bb7a3a910a396f'
 SDK_PYTHON = REPO / 'artifacts/mcp-venv/bin/python'
 NOT_RUN = 'NOT RUN: full S1-S6 editing acceptance has not executed.'
 RUNTIME_PENDING = 'NOT RUN: full editing matrix is not implemented; --startup-only is read-only P1 only.'
@@ -255,6 +255,31 @@ class Capture:
             self.stream.close()
 
 
+def controller_diagnostics(message):
+    """Only bounded readiness/retained-HANDLE observations, never raw window data."""
+    result = {}
+    for key in ('input_idle_result', 'input_idle_error', 'pre_wait_result', 'pre_exit_code',
+                'pre_exit_error', 'post_exit_code', 'post_exit_error'):
+        if key in message:
+            value = message[key]
+            if type(value) is not int or not 0 <= value <= 0xffffffff:
+                raise ValueError('invalid controller DWORD')
+            result[key] = value
+    for key in ('pre_signaled', 'pre_active', 'pre_exit_valid', 'post_exit_valid'):
+        if key in message:
+            if type(message[key]) is not bool:
+                raise ValueError('invalid controller boolean')
+            result[key] = message[key]
+    for key, allowed in (('main_class_kind', ('mfc_frame_140s', 'afx_dynamic', 'none')),
+                         ('readiness_failure', ('none', 'child_exited', 'modal_failure', 'main_window_missing')),
+                         ('closure_method', ('already_exited', 'wm_close', 'terminate'))):
+        if key in message:
+            if type(message[key]) is not str or message[key] not in allowed:
+                raise ValueError('invalid controller enum')
+            result[key] = message[key]
+    return result
+
+
 class Startup:
     """One concrete transaction. Own Linux handles never consume a Windows PID."""
     def __init__(self, root, display):
@@ -306,7 +331,8 @@ class Startup:
                             owned_window_class='#32770' if event == 'unknown_owned_modal' else None,
                             win32_error=code if type(code) is int and 0 <= code <= 0xffffffff else None)
                         raise RuntimeError('owned controller failure')
-                    self.event('controller', classification=event)
+                    diagnostics = controller_diagnostics(message) if event in ('ready', 'closed') else {}
+                    self.event('controller', classification=event, **diagnostics)
                     if event == 'closed':
                         self.closed = True
                         if message.get('forced') is not False:

@@ -493,6 +493,27 @@ int main(int argc, char **argv)
         if result.returncode:
             raise AssertionError(f'host guard compilation exit {result.returncode}:\n{result.stdout}{result.stderr}')
 
+    def test_actual_main_class_classifier(self):
+        source = (SOURCE.parents[1] / 'tests/native_pitch_controller.c').read_text()
+        if 'static int is_main_class(' in source:
+            body = source[source.index('static int is_main_class('):source.index('\nstatic BOOL CALLBACK owned_window')]
+        else:  # Extract the actual old predicate, not a substitute classifier.
+            predicate = source.split('} else if (', 1)[1].split(' && GetWindow', 1)[0]
+            body = 'static int is_main_class(const wchar_t *cls) { return (' + predicate + ') ? 2 : 0; }'
+        path = self.directory / 'class.c'
+        executable = self.directory / 'class-host'
+        path.write_text('#include <stdio.h>\n#include <stdlib.h>\n#include <wchar.h>\n' + body +
+            '\nint main(int argc, char **argv) { wchar_t cls[128]; if(argc!=2) return 3; '
+            'mbstowcs(cls,argv[1],128); printf("%d\\n",is_main_class(cls)); return 0; }\n')
+        result = subprocess.run([shutil.which('cc'), '-Wall', '-Wextra', '-Werror', str(path), '-o', str(executable)],
+            env=self.env, capture_output=True, text=True, timeout=10)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, '', ''))
+        for name, kind in [('AfxFrameOrView140s', 1), ('Afx:123:456', 2), ('AfxFrameOrView140s-extra', 0),
+                           ('AfxFrameOrView140', 0), ('AfxOther', 0), ('QtWindow', 0)]:
+            with self.subTest(name=name):
+                result = subprocess.run([str(executable), name], env=self.env, capture_output=True, text=True, timeout=2)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, str(kind) + '\n', ''))
+
     def check_guard(self, scenario, accepted, queries):
         before = {p.name: p.read_bytes() for p in self.directory.iterdir()}
         result = subprocess.run([str(self.executable), str(scenario)], env=self.env,
@@ -748,6 +769,38 @@ class StartupLogicTests(unittest.TestCase):
                 else:
                     self.assertEqual(runtime.protocol(wanted, 1)['event'], wanted)
                 self.assertNotIn('windows_pid', json.dumps(runtime.events))
+
+    def test_protocol_retains_only_bounded_readiness_and_close_diagnostics(self):
+        fields = dict(main_class_kind='none', readiness_failure='main_window_missing',
+            input_idle_result=0xffffffff, input_idle_error=5, pre_wait_result=258,
+            pre_signaled=False, pre_active=True, pre_exit_valid=True, pre_exit_code=259,
+            closure_method='terminate', post_exit_valid=True, post_exit_code=91)
+        ready = dict(main_class_kind='mfc_frame_140s', input_idle_result=0)
+        errors = dict(fields, pre_exit_valid=False, post_exit_valid=False, pre_exit_error=5, post_exit_error=6)
+        errors.pop('pre_exit_code')
+        errors.pop('post_exit_code')
+        cases = [('closed', fields, False), ('closed', errors, False), ('ready', ready, False)]
+        for key, value in dict(fields, pre_exit_error=5, post_exit_error=6).items():
+            invalid = [True, -1, 0x100000000] if type(value) is int else [1] if type(value) is bool else ['foreign', 1]
+            cases.extend(('closed', dict(fields, **{key: bad}), True) for bad in invalid)
+        for event, diagnostics, bad in cases:
+            payload = dict(event=event, forced=False, ok=True, title='never retain this', **diagnostics)
+            read_fd, write_fd = acceptance.os.pipe()
+            with acceptance.os.fdopen(write_fd, 'wb') as writer:
+                writer.write((json.dumps(payload) + '\n').encode())
+            with acceptance.os.fdopen(read_fd, 'rb', buffering=0) as reader:
+                runtime = acceptance.Startup(self.root, 1234)
+                runtime.controller = SimpleNamespace(stdout=reader)
+                if bad:
+                    with self.assertRaises(ValueError):
+                        runtime.protocol(event, 1)
+                    self.assertEqual(runtime.events, [])
+                    self.assertFalse(runtime.closed)
+                else:
+                    runtime.protocol(event, 1)
+                    self.assertEqual(runtime.events, [dict(event='controller', classification=event, **diagnostics)])
+                self.assertNotIn('never retain this', json.dumps(runtime.events))
+        self.popen.assert_not_called()
 
     def test_display_rejects_bad_authentication_without_retry(self):
         runtime = acceptance.Startup(self.root, 1234)
