@@ -221,9 +221,13 @@ only volume to `A`, with exact full-byte readback and preserved omitted fields.
 The user's native Ctrl+Z restored volume `C`, confirmed by MCP readback.
 A later authorized two-voice phrase added 13 cells (including HALT) with 14/14
 exact readbacks including the preserved original cell, without saving or changing
-song structure. Audio quality was not evaluated. Whole-cell original-state undo,
-redo, echo/noise/DPCM and save/reload acceptance remain unverified; prior manual
-pitch acceptance is not evidence for those cases.
+song structure. A subsequent authorized replacement arranged a four-bar, four-channel loop
+(Am–F–C–G): 59 effective edits and one confirmed no-op, with 256/256 full-frame
+readbacks matching and 197 unchanged cells preserved. This also exercised native
+canonical noise-note storage and effect compatibility. Audio quality was not
+evaluated. Whole-cell original-state undo, redo, echo/DPCM and save/reload
+acceptance remain unverified; prior manual pitch acceptance is not evidence for
+those cases.
 
 ## Manual candidate opening
 
