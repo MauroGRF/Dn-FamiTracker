@@ -286,15 +286,15 @@ The selected x64 Release artifact is `15437814364`, named `Dn-FamiTracker_Dn0.5.
 - Archive contents: 14 regular files and one directory, 63,970,031 uncompressed bytes; no traversal, encryption, symlinks, hardlinks or reparse entries found. Original ZIP/provenance remained unchanged.
 - ASCII markers `DNFT_BRIDGE_ALLOW_WRITE`, `edit_context`, `set_pitch` and `CoCreateGuid` are present. The GUID import table was **not parsed**; byte-string presence is not runtime proof.
 
-The executable has **not been launched**, and no module was edited. Actual native acceptance remains blocked by missing isolated-display/controller prerequisites. The human subsequently authorized the required tools, but this agent cannot install them because its no-new-privileges protection blocks sudo. Documentation/evidence updates after the CI run are local work-unit commits, not another source push or a redundant CI run.
+The executable has **not been launched**, and no module was edited. The user has now installed Xvfb and MinGW, and the parent verified both. The first isolated startup attempt failed in the test controller's path guard before tracker creation; this is the current acceptance blocker, not missing tools or privileges. Documentation/evidence updates after the CI run are local work-unit commits, not another source push or a redundant CI run.
 
-### Limited dependency authorization and privilege blocker
+### Dependency setup (resolved by human installation)
 
 The human authorized Xvfb and MinGW plus necessary dependencies, **without upgrading other packages** or touching the tracker. Package-manager discovery established pacman; apt/dpkg are unavailable. A noninteractive sudo check was refused because this agent has **no new privileges**. The protection was not changed and no alternate privileged route was attempted.
 
 The read-only pacman plan succeeded with empty stderr and proposed only six new packages: `xorg-server-xvfb`, `mingw-w64-binutils`, `mingw-w64-crt`, `mingw-w64-headers`, `mingw-w64-winpthreads`, `mingw-w64-gcc`. Their combined download is **321,696,438 bytes** (~322 MB); every package is currently absent. No package was installed, upgraded or removed. Installed disk usage was not measured; the package manager's actual confirmation must be checked before approval.
 
-Installation therefore needs a human-owned terminal outside the agent. Do not disable sandbox protections, share passwords, refresh/upgrade the whole system, fall back to the user's display/prefix, or treat successful installation as native behavioral acceptance. A changed package plan involving existing-package upgrades/removals is outside the granted scope.
+Installation required a human-owned terminal outside the agent. The user completed it; Xvfb and MinGW are now verified available. Do not disable sandbox protections, share passwords, refresh/upgrade the whole system, fall back to the user's display/prefix, or treat successful installation as native behavioral acceptance. A changed package plan involving existing-package upgrades/removals is outside the granted scope.
 
 A bounded independent static review accepted the proposed plan and human-owned handoff (S6 only), with zero installer/test/runtime executions. In the human's own normal terminal, the authorized command is:
 
@@ -302,4 +302,12 @@ A bounded independent static review accepted the proposed plan and human-owned h
 sudo pacman -S --needed xorg-server-xvfb mingw-w64-gcc
 ```
 
-This deliberately omits repository refresh, system upgrade and automatic confirmation. Before accepting pacman's transaction, check that it contains only the necessary new packages and acceptable disk usage. Cancel if it proposes upgrades, removals, held-package changes or anything outside this scope. For stale indexes, 404s or unsatisfied dependencies, stop and retain the error; do not blindly add `-Sy` or `-Syu`. Completion must be reported before the agent rechecks tool availability and resumes isolated native acceptance. No agent privilege escalation or sandbox change is authorized by this handoff.
+This deliberately omits repository refresh, system upgrade and automatic confirmation. Before accepting pacman's transaction, check that it contains only the necessary new packages and acceptable disk usage. Cancel if it proposes upgrades, removals, held-package changes or anything outside this scope. For stale indexes, 404s or unsatisfied dependencies, stop and retain the error; do not blindly add `-Sy` or `-Syu`. The user reported completion, and the agent rechecked both tools and package versions successfully; no further installation action is currently required. No agent privilege escalation or sandbox change is authorized by this handoff.
+
+### First isolated startup: failed before tracker creation
+
+The parent attempted read-only P1 once using a private authenticated Xvfb display, fresh Wine prefix and disposable fixtures. `native-e79ddb52-startup01/startup.json` records **FAIL** after 15.535 seconds: display authentication and fresh-prefix configuration succeeded, then the controller refused its candidate/fixture guard before `CreateProcessW`. The tracker did not start, no SDK reads occurred and no editing was attempted. The failed run and fresh prefix are preserved; unretained Wine services were not enumerated or killed.
+
+A separate fixed-file, headless read-only diagnostic completed in 1.637 seconds, exit 0, with empty stderr. Both native BCrypt/hash comparisons succeeded. Wine reported `Z:\\home` as `0x00000410` (valid directory plus reparse flag), so the guard rejected an ancestor **above** the already validated repository. This identifies a false positive in the acceptance controller, not a bad tracker artifact or failed cryptographic provider.
+
+The bounded correction must scope path validation to descendants of the authenticated repository, retaining missing/reparse/internal-link/outside-boundary checks and both fixed hashes. A native guard-positive and internal-link-negative observation must precede another P1 attempt. The diagnostic's success is **not** P1 acceptance; actual pitch editing, undo/redo and structural/load acceptance remain unverified. Evidence is under `artifacts/controlled-pitch-acceptance/native-e79ddb52-startup01/` and `artifacts/controlled-pitch-acceptance/build/guard-diagnostic01-result.json`. No further human action is currently needed.
