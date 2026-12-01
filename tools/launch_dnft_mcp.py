@@ -65,8 +65,8 @@ def wait_for_bridge(process, env, timeout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tracker", type=Path, default=ROOT / "artifacts/local-agent-bridge/8e778b46/app/Dn-FamiTracker.exe",
-                        help="bridge-enabled Windows executable (default: downloaded x64 Release)")
+    parser.add_argument("--tracker", type=Path, default=ROOT / "artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe",
+                        help="bridge-enabled Windows executable (default: musical-inspection 54d8c73e x64 Release)")
     parser.add_argument('--config', type=Path, default=DEFAULT_CONFIG,
                         help='private JSON to create once/reuse (default: project .dnft-private/bridge.json)')
     parser.add_argument("--wine", default="wine", help="Wine executable (default: wine on PATH)")

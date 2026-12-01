@@ -5,10 +5,11 @@ ARRANQUE AUTOMÁTICO
 Con FamiTracker cerrado, desde una terminal de tu escritorio en la raíz del
 proyecto, ejecuta:
 
-./PROBAR-MCP.sh --tracker artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe
+./PROBAR-MCP.sh
 
-Esta versión incluye las consultas musicales. Sin --tracker, el lanzador conserva
-su ejecutable anterior, que solo responde ping/status.
+El lanzador usa por defecto la versión musical-inspection 54d8c73e, que incluye
+las consultas musicales. Para elegir otra versión compatible con el puente,
+usa --tracker RUTA; no se descarga ni se busca otra versión automáticamente.
 
 La primera ejecución crea .dnft-private/bridge.json con un puerto libre y un
 token aleatorio. Las siguientes reutilizan los mismos datos: no los sobrescriben
@@ -18,7 +19,7 @@ y queda excluido de Git. No compartas su contenido ni pegues el token en el chat
 El lanzador abre el tracker y comprueba ping/status mediante el MCP. Después
 abre una shell para iniciar tu Pi/Gentle Shell habitual. También puedes usar:
 
-./PROBAR-MCP.sh --tracker artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe -- pi
+./PROBAR-MCP.sh -- pi
 
 Ya no necesitas copiar ni exportar variables: .pi/mcp.json lee el archivo privado,
 sin interpolar DNFT_BRIDGE_PORT ni DNFT_BRIDGE_TOKEN. Puedes iniciar Pi desde otra

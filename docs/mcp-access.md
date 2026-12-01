@@ -58,10 +58,10 @@ Use an existing environment rather than recreating it if this installation has a
 The verified x64 Release artifact has been extracted locally. Save your work and close the current tracker normally, then run from a desktop terminal at the repository root:
 
 ```sh
-./PROBAR-MCP.sh --tracker artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe
+./PROBAR-MCP.sh
 ```
 
-This selects the new executable without replacing the old one or changing credentials. The launcher default (without `--tracker`) still selects the original ping/status-only build. Reload Pi's MCP tools with `/reload`, inspect `/mcp`, then request context, pattern rows and the instrument catalogue. The launcher's automatic self-check still tests only ping/status; it does not establish musical-query acceptance. The separate live checks recorded in `odd/tasks/musical-inspection-mcp.md` establish the bounded coverage described above.
+The launcher defaults to `artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe`, including the musical queries, without replacing the old executable or changing credentials. Use `--tracker PATH` to select another bridge-enabled build explicitly; there is no automatic detection, fallback or download. Reload Pi's MCP tools with `/reload`, inspect `/mcp`, then request context, pattern rows and the instrument catalogue. The launcher's automatic self-check still tests only ping/status; it does not establish musical-query acceptance. The separate live checks recorded in `odd/tasks/musical-inspection-mcp.md` establish the bounded coverage described above.
 
 ### General connection workflow
 

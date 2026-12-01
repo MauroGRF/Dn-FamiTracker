@@ -1,4 +1,5 @@
 """Launcher CLI checks with a fake Wine executable and real bridge/MCP processes."""
+import json
 import os
 from pathlib import Path
 import signal
@@ -32,11 +33,13 @@ class LauncherTests(unittest.TestCase):
         self.addCleanup(self.stop_fixture)
         self.wine = self.directory / "wine-fixture"
         self.wine.write_text("""#!/usr/bin/env python3
+import json
 import os
 from pathlib import Path
 import sys
 import time
 Path(os.environ['DNFT_TEST_PID']).write_text(str(os.getpid()))
+Path(os.environ['DNFT_TEST_ARGV']).write_text(json.dumps(sys.argv[1:]))
 mode = os.environ.get('DNFT_TEST_MODE', 'host')
 if mode == 'exit':
     sys.exit(7)
@@ -49,6 +52,7 @@ os.execv(sys.argv[1], [sys.argv[1]])
 """)
         self.wine.chmod(0o700)
         self.env = dict(os.environ, DISPLAY="launcher-fixture:0", DNFT_TEST_PID=str(self.pidfile),
+                        DNFT_TEST_ARGV=str(self.directory / 'wine-argv.json'),
                         DNFT_BRIDGE_PORT="not-a-port", DNFT_BRIDGE_TOKEN="inherited-value-must-not-be-reused")
 
     def stop_fixture(self):
@@ -58,7 +62,7 @@ os.execv(sys.argv[1], [sys.argv[1]])
             except ProcessLookupError:
                 pass
 
-    def run_launcher(self, *, mode="host", display=True, command_style="absolute"):
+    def run_launcher(self, *, mode="host", display=True, command_style="absolute", default_tracker=False):
         env = dict(self.env, DNFT_TEST_MODE=mode)
         if not display:
             env.pop("DISPLAY", None)
@@ -88,7 +92,8 @@ os.execv(sys.argv[1], [sys.argv[1]])
             wine_command = "wine-fixture"
             client_command = ["client-fixture", "argument with spaces", "--literal"]
         with tempfile.TemporaryFile(mode="w+") as out, tempfile.TemporaryFile(mode="w+") as err:
-            process = subprocess.Popen([str(LAUNCHER), "--wine", wine_command, "--tracker", self.host,
+            tracker_args = [] if default_tracker else ["--tracker", self.host]
+            process = subprocess.Popen([str(LAUNCHER), "--wine", wine_command, *tracker_args,
                                         "--startup-timeout", "2", "--config", str(self.directory / 'private/bridge.json'),
                                         "--", *client_command],
                                        cwd=self.directory, env=env, stdout=out, stderr=err)
@@ -115,8 +120,19 @@ os.execv(sys.argv[1], [sys.argv[1]])
             "AGENT_ENV_OK\n"
         )
         self.assertEqual((code, stdout, stderr), (0, expected, ""))
+        self.assertEqual(json.loads((self.directory / 'wine-argv.json').read_text()), [self.host])
         self.assertTrue(self.pidfile.is_file())
         os.kill(int(self.pidfile.read_text()), 0)  # The launcher did not kill the tracker.
+
+    def test_default_tracker_selects_musical_inspection_build(self):
+        code, stdout, stderr = self.run_launcher(mode="exit", default_tracker=True)
+        self.assertEqual((code, stdout, stderr), (
+            1, "Starting tracker with private local configuration.\n",
+            "Tracker exited before its bridge was ready (exit 7). If another instance is open, close it normally before retrying.\n",
+        ))
+        self.assertEqual(json.loads((self.directory / 'wine-argv.json').read_text()), [
+            str(ROOT / 'artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe'),
+        ])
 
     def test_persistent_configuration(self):
         first = self.run_launcher(mode="exit")
@@ -174,6 +190,7 @@ os.execv(sys.argv[1], [sys.argv[1]])
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertIn("DNFT_BRIDGE_TOKEN", result.stdout)
         self.assertIn("--tracker", result.stdout)
+        self.assertRegex(result.stdout, r"musical-\s*inspection\s+54d8c73e\s+x64\s+Release")
 
 
 if __name__ == "__main__":
