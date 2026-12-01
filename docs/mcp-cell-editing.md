@@ -211,5 +211,11 @@ unused effects, DPCM pitch and incompatible hidden effects. They do **not** exec
 MFC `CTrackerChannel` helpers or prove native UI/locking/allocation behavior.
 `tests/test_native_pitch_edit.py` preserves pitch coverage;
 `tests/test_musical_inspection.py` covers existing pattern reads. Native application
-build and live full-cell undo/redo acceptance remain separately authorized work;
-prior manual pitch acceptance is not evidence for the new command.
+build is now verified by CI run [46709729483](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/46709729483)
+for commit `01d9e053` (all nine jobs successful). The verified x64 Release executable
+is `artifacts/mcp-complete-cells/01d9e053/app/Dn-FamiTracker.exe`, SHA-256
+`c246015ffc10a60bafac0192873accf2fb5081e0ce161775747587efd521fdea`.
+It has not been launched or live-tested. Live full-cell undo/redo acceptance remains
+separately authorized work; prior manual pitch acceptance is not evidence for the
+new command. The existing `tools/open_tracker_readonly.py` still points to the
+older pitch executable, not this candidate.
