@@ -1,6 +1,6 @@
 # Native opt-in: change one existing pitch
 
-The bridge, bounded Python probe and MCP adapter now expose a **read-only edit context** and a separate **single-cell pitch operation**. Writes are closed by default, even with a valid bridge token. The launcher provides independent tracker-only startup opt-in. The launcher flag alone does not establish that a tracker binary supports writes: **the currently available `54d8c73e` binary is not a write-capable build**. Do not send edits to the user's running tracker. Native Windows build and human-authorized disposable-module undo/load acceptance are still pending.
+The bridge, bounded Python probe and MCP adapter now expose a **read-only edit context** and a separate **single-cell pitch operation**. Writes are closed by default, even with a valid bridge token. The launcher provides independent tracker-only startup opt-in. The launcher flag alone does not establish that a tracker binary supports writes: **the older default `54d8c73e` binary is not a write-capable build**. The new `e79ddb52` candidate passed all nine Windows CI jobs, but has not passed runtime acceptance. Do not send edits to the user's running tracker. Disposable-module Wine/MFC undo/load acceptance remains pending.
 
 ## Safe workflow
 
@@ -43,7 +43,7 @@ The launcher removes inherited `DNFT_BRIDGE_ALLOW_WRITE` values from its shared 
 
 **This is not per-client authorization.** Clients still hold the shared bridge credential, so every holder can write while the native gate is enabled, despite not receiving the environment flag. Relaunch the tracker without opt-in to close that gate; changing a client's environment cannot revoke it in an already running tracker. The launcher never kills an existing editor. Close editors normally and preserve unsaved work.
 
-Older/read-only binaries may ignore the flag or lack the edit operations. Successful ping/status self-checks only establish read compatibility, **not write capability**; read `dnft_edit_context.write_enabled` on the explicitly selected future write-capable binary. Native Windows build/undo/load acceptance remains unverified. These launcher examples enable startup permission only; they do not perform a write.
+Older/read-only binaries may ignore the flag or lack the edit operations. Successful ping/status self-checks only establish read compatibility, **not write capability**; read `dnft_edit_context.write_enabled` on the explicitly selected CI-built candidate. Windows compilation passed; native runtime undo/load acceptance remains unverified. These launcher examples enable startup permission only; they do not perform a write.
 
 ## MCP tools and bounded probe (T3 implemented)
 
@@ -58,7 +58,7 @@ Every numeric argument is a required JSON **integer** with the stated minimum/ma
 
 ### Read, inspect, then explicitly write once
 
-On an authorized disposable module in the explicitly selected future write-capable executable:
+On an authorized disposable module in the explicitly selected CI-built executable, once isolation prerequisites are satisfied:
 
 ```json
 {"name":"dnft_edit_context","arguments":{"track":0,"channel":0,"pattern":0,"row":0}}
@@ -257,7 +257,7 @@ All **96 tests passed in 209.955 seconds**; test, whitespace and shell-syntax ex
 
 Independent **static-only** reviews accepted the native implementation after one correction batch (dirty-baseline preservation and identity renewal on pattern repopulation), launcher permission isolation, and MCP adapter. Reviewers executed **zero tests, builds or runtime probes**; their conclusions do not independently reproduce the parent/worker execution results. No retry of the unavailable independent runtime preparation was made.
 
-**Still required and unexecuted:** Windows compilation and separately authorized disposable-module Wine/MFC acceptance, including actual edit/undo/redo, load/replacement, structural conflicts and dirty-baseline behavior. The portable fixture tests and source tripwires do not establish these outcomes. At this integrated-suite checkpoint, no live tracker/user-module write, push or CI run had been performed; subsequent publication/build evidence is recorded in the feature task log. The documented native/MCP per-rule RED chronology limits remain unchanged.
+Windows compilation subsequently passed the full matrix below. **Still required and unexecuted:** separately authorized disposable-module Wine/MFC acceptance, including actual edit/undo/redo, load/replacement, structural conflicts and dirty-baseline behavior. The portable fixture tests and source tripwires do not establish these outcomes. At this integrated-suite checkpoint, no live tracker/user-module write, push or CI run had been performed; subsequent publication/build evidence is recorded in the feature task log. The documented native/MCP per-rule RED chronology limits remain unchanged.
 
 ### Native acceptance prerequisites (not yet run)
 
@@ -267,4 +267,23 @@ Read-only feasibility checks found Wine, wineboot, wineserver, clang, 7z and cur
 
 **Do not use the ordinary launcher for this isolated acceptance:** it explicitly assigns the older shared `WINEPREFIX`, overriding a caller-supplied prefix. A future acceptance runner must use a fresh artifact-local prefix, config, loopback credential and temporary directories directly, plus an isolated display and a controller that targets only its own tracker PID/windows. Never fall back to the user's display, global keystrokes, the existing prefix, process-name kills or global `wineserver -k`.
 
-The planned native fixtures are newly constructed disposable `fixture-a.ftm`/`fixture-b.ftm`, following the source file writer rather than the outdated padded-header table in the format guide. Native acceptance must observe actual edit/undo/redo, no-op/redo preservation, rejection preservation, full-cell/shared-reference effects, replacement identity and the two corrected structural paths. Source tripwires or portable synthetic controls cannot substitute for these observations. Authentication is now resolved through the scoped CLI profile; native execution still needs a successful matching CI artifact and an authorized isolated environment with suitable existing tools.
+The planned native fixtures are newly constructed disposable `fixture-a.ftm`/`fixture-b.ftm`, following the source file writer rather than the outdated padded-header table in the format guide. Native acceptance must observe actual edit/undo/redo, no-op/redo preservation, rejection preservation, full-cell/shared-reference effects, replacement identity and the two corrected structural paths. Source tripwires or portable synthetic controls cannot substitute for these observations. Authentication is now resolved through the scoped CLI profile. The matching CI run succeeded; native execution still needs the validated artifact and an authorized isolated environment with suitable existing tools.
+
+### Native Windows build (passed)
+
+Published commit `e79ddb520751a92e12b1ec71d5decb7678c16bb9` on `MauroGRF/Dn-FamiTracker:feat/controlled-mcp-pitch`. [Run 46545059117](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/46545059117) completed successfully: **9/9 jobs** — cc65 prerequisite plus x64/Win32 × Release, Debug, ASAN-Release and ASAN-Debug. The watch command returned exit **0**, and a separate metadata read confirmed every job's success and the exact commit. No PR or merge was created.
+
+CI reported a pre-existing Node.js 20 deprecation warning: affected actions were forced onto Node.js 24 by the runner. This did not fail any job. Action/dependency versions were not changed as part of this feature.
+
+The selected x64 Release artifact is `15437814364`, named `Dn-FamiTracker_Dn0.5.3.0-75-ge79ddb52_46545059117_x64_Release`, with GitHub-reported ZIP SHA-256 `3d0db87ff2d0da78cff7fbdb5fa3a381226d66ce31e2aae6513f9105791c9e76` and size 11,289,695 bytes. The downloaded ZIP matches that size and digest. ZIP CRC, 7z integrity and extraction-confinement checks passed. Compilation and archive provenance **do not prove** actual editing, Ctrl+Z/redo, load replacement, UI/audio locking, or the two corrected structural behaviors.
+
+### Prepared x64 executable (not executed)
+
+- Executable: `artifacts/controlled-mcp-pitch/e79ddb52/app/Dn-FamiTracker.exe`
+- Executable SHA-256: `a5f8c8fb6e0f7c5a1a4c101d06b52f5273ba6803746b1cbac3bc0dec8cc86ac2`
+- Static architecture: x86-64 PE32+ (`0x8664`, optional-header magic `0x20b`); valid MZ/PE signatures.
+- Evidence: `artifacts/controlled-mcp-pitch/e79ddb52/provenance.json` and `verification.json` contain the exact run/commit, archive validation and per-file hashes. These local generated artifacts are Git-ignored.
+- Archive contents: 14 regular files and one directory, 63,970,031 uncompressed bytes; no traversal, encryption, symlinks, hardlinks or reparse entries found. Original ZIP/provenance remained unchanged.
+- ASCII markers `DNFT_BRIDGE_ALLOW_WRITE`, `edit_context`, `set_pitch` and `CoCreateGuid` are present. The GUID import table was **not parsed**; byte-string presence is not runtime proof.
+
+The executable has **not been launched**, and no module was edited. Actual native acceptance remains blocked by missing isolated-display/controller prerequisites under the no-install constraint. Documentation/evidence updates after the CI run are local work-unit commits, not another source push or a redundant CI run.
