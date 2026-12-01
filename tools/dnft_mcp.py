@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dn-FamiTracker MCP server over stdio: inspection plus opt-in single pitch edit.
+"""Dn-FamiTracker MCP server over stdio: inspection plus opt-in single-cell/pitch edits.
 
 Use --config PATH, or DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in its environment.
 Start the bridge-enabled tracker separately; this adapter opens no listening port.
@@ -12,7 +12,8 @@ import subprocess
 import sys
 from typing import Annotated, Any
 
-from pydantic import Field
+from pydantic import ConfigDict, Field, with_config
+from typing_extensions import NotRequired, TypedDict
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context
@@ -22,6 +23,7 @@ from mcp.types import CallToolResult, InputRequiredResult, ToolAnnotations
 from dnft_bridge_config import ConfigError, bridge_environment, load_config
 from dnft_mcp_inspection import TOOL_OPERATIONS, arguments as validate_arguments, clean_reply
 import dnft_mcp_pitch as pitch
+import dnft_mcp_cell as cell
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -52,6 +54,11 @@ class ReadOnlyMCPServer(MCPServer):
                 pitch.arguments(pitch.TOOL_OPERATIONS[name], arguments)
             except ValueError:
                 raise ToolError(pitch.INVALID) from None
+        if name == 'dnft_set_cell':
+            try:
+                cell.arguments('set_cell', arguments)
+            except (ValueError, KeyError, TypeError, OverflowError):
+                raise ToolError(cell.INVALID) from None
         return await super().call_tool(name, arguments, context)
 
 
@@ -60,13 +67,22 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                             idempotent_hint=True, open_world_hint=False)
 
 
-def query_bridge(command: str, **parameters: int | str) -> dict[str, object]:
+def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     """Use the existing bounded probe; never expose raw diagnostics or extra fields."""
     positional = []
     is_pitch = command in pitch.TOOL_OPERATIONS.values()
-    is_write = command == 'set_pitch'
-    unavailable = pitch.UNKNOWN if is_write else UNAVAILABLE
-    if is_pitch:
+    is_cell = command == 'set_cell'
+    is_write = command in ('set_pitch', 'set_cell')
+    boundary = cell if is_cell else pitch
+    unavailable = boundary.UNKNOWN if is_write else UNAVAILABLE
+    not_sent = ('Cell edit not sent. ' if is_cell else 'Pitch edit not sent. ') if is_write else ''
+    if is_cell:
+        try:
+            positional = [str(value) for value in cell.arguments(command, parameters)]
+            wire_parameters = cell.positional(command, positional)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            raise ToolError(cell.INVALID) from None
+    elif is_pitch:
         try:
             positional = [str(value) for value in pitch.arguments(command, parameters)]
         except ValueError:
@@ -83,26 +99,31 @@ def query_bridge(command: str, **parameters: int | str) -> dict[str, object]:
         try:
             env = bridge_environment(load_config(CONFIG), os.environ)
         except ConfigError as error:
-            raise ToolError(('Pitch edit not sent. ' if is_write else '') + str(error)) from None
+            raise ToolError(not_sent + str(error)) from None
     try:
         result = subprocess.run([sys.executable, str(PROBE), command, *positional],
                                 capture_output=True, text=True, timeout=4, check=False, env=env)
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         raise ToolError(unavailable) from None
     if result.returncode == 2:
-        raise ToolError(('Pitch edit not sent. ' if is_write else '') +
+        raise ToolError(not_sent +
                         "Set a valid DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in the MCP server environment.")
     try:
-        data = json.loads(result.stdout)
+        data = pitch.decode_reply(result.stdout) if is_write else json.loads(result.stdout)
     except (ValueError, TypeError, RecursionError):
         raise ToolError(unavailable) from None
     if not isinstance(data, dict):
         raise ToolError(unavailable)
     if is_write and (result.returncode != 0 or data.get('ok') is not True):
-        raise ToolError(pitch.rejection(data))
+        raise ToolError(boundary.rejection(data))
     if result.returncode != 0 or data.get("ok") is not True:
         code = data.get("error")
         raise ToolError(ERRORS.get(code, UNAVAILABLE) if isinstance(code, str) else UNAVAILABLE)
+    if is_cell:
+        try:
+            return cell.clean_reply(command, wire_parameters, data)
+        except (ValueError, TypeError, RecursionError):
+            raise ToolError(unavailable) from None
     if is_pitch:
         try:
             return pitch.clean_reply(command, parameters, data)
@@ -246,6 +267,50 @@ def dnft_set_pitch(track: Slot, channel: Channel, pattern: ByteIndex, row: ByteI
     """
     return query_bridge('set_pitch', track=track, channel=channel, pattern=pattern, row=row,
                         document_id=document_id, expected_cell=expected_cell, note=note, octave=octave)
+
+
+@with_config(ConfigDict(extra='forbid', strict=True))
+class CellNote(TypedDict):
+    note: Annotated[int, Field(ge=0, le=15)]
+    octave: Octave
+
+
+@with_config(ConfigDict(extra='forbid', strict=True))
+class CellEffect(TypedDict):
+    slot: Annotated[int, Field(ge=0, le=3)]
+    id: NotRequired[Annotated[int, Field(ge=0, le=cell.EF_COUNT-1)]]
+    param: NotRequired[Annotated[int, Field(ge=0, le=255)]]
+
+
+@with_config(ConfigDict(extra='forbid', strict=True, json_schema_extra={'minProperties': 1}))
+class CellChanges(TypedDict):
+    note: NotRequired[CellNote]
+    instrument: NotRequired[Annotated[int, Field(ge=0, le=64)]]
+    volume: NotRequired[Annotated[int, Field(ge=0, le=16)]]
+    effects: NotRequired[Annotated[list[CellEffect], Field(min_length=1, max_length=4)]]
+
+
+CELL_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True,
+                             idempotent_hint=False, open_world_hint=False)
+
+
+@server.tool(annotations=CELL_WRITE)
+def dnft_set_cell(track: Slot, channel: Channel, pattern: ByteIndex, row: ByteIndex,
+                  document_id: DocumentID, expected_cell: ExpectedCell, changes: CellChanges) -> dict[str, object]:
+    """Edit only one addressed cell; omitted fields and hidden effects are preserved.
+
+    Requires native startup write opt-in, explicit identity and complete before-cell.
+    Affects shared frame references; one native undo action per effective change.
+    changes: atomic note {note,octave}, instrument 0..64 (64 clears), volume 0..16
+    (16 clears), effects [{slot:0..3,id?:0..44,param?:0..255}] with unique slots.
+    Notes: 0/0 empty, 13/0 release, 14/0 halt, 15/0..3 echo; 1..12/0..7 pitched.
+    Native validates noise/DPCM, occupied instruments and merged effect compatibility.
+    Null, coercion, empty entries and extra fields rejected locally.
+    No side effects outside this cell. No preview, force or automatic retry.
+    Unknown outcome: re-read and inspect native history, never automatically retry.
+    """
+    return query_bridge('set_cell', track=track, channel=channel, pattern=pattern, row=row,
+                        document_id=document_id, expected_cell=expected_cell, changes=changes)
 
 
 if __name__ == "__main__":

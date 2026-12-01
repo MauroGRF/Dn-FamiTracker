@@ -1,10 +1,12 @@
-# Edit one complete pattern cell safely (native protocol)
+# Edit one complete pattern cell safely (MCP and native protocol)
 
 `set_cell` adds masked single-cell editing beside unchanged `set_pitch`. It can
 create, replace or clear notes, assign existing instruments, change volume, and
-edit any of the four stored effect slots. This guide describes the native TCP
-boundary, not an already-delivered MCP tool. Ranges, pattern/song structure and
-instrument creation remain out of scope.
+edit any of the four stored effect slots. The additive `dnft_set_cell` MCP tool
+uses the same native TCP boundary; the original thirteen tools, including
+`dnft_set_pitch`, retain their contracts. Ranges, pattern/song structure and
+instrument creation remain out of scope. Portable fixture success is not native
+application acceptance: the new native code is not yet built/live-accepted.
 
 ## Quick path
 
@@ -31,6 +33,55 @@ existing envelope; for this example its relevant fields are:
 ```json
 {"ok":true,"protocol":1,"document_id":"0123456789abcdef0123456789abcdef","track":0,"channel":0,"pattern":0,"row":0,"changed":true,"before":"0103fffe00ff01fe02fdfffc","after":"0103ff1000ff01fe02fdfffc"}
 ```
+
+## MCP quick path
+
+1. Call `dnft_edit_context` with explicit `track`, `channel`, `pattern`, `row`.
+   Check `write_enabled` and all `frames` sharing the cell.
+2. Retain the returned `document_id` and `expected_cell` unchanged.
+3. Call `dnft_set_cell` once with that address, identity, expected cell and
+   nonempty `changes`. The adapter does not preview, select, enable writes,
+   change configuration or retry on your behalf.
+
+Example arguments (illustrative identity/before only, replace from context):
+
+```json
+{"track":0,"channel":0,"pattern":0,"row":0,"document_id":"0123456789abcdef0123456789abcdef","expected_cell":"0103fffe00ff01fe02fdfffc","changes":{"note":{"note":15,"octave":3},"instrument":64,"volume":16,"effects":[{"slot":3,"id":0}]}}
+```
+
+| `changes` member | Contract |
+|---|---|
+| `note` | Atomic object with exactly `note` and `octave`; canonical pairs below |
+| `instrument` | Integer 0..64; occupied/channel-compatible 0..63, 64 clears; not hold255 |
+| `volume` | Integer 0..16; 16 clears |
+| `effects` | Nonempty list, at most four unique entries `{slot,id?,param?}`; slot 0..3, at least one of ID/parameter |
+| Effect `id`, `param` | Raw numeric ID 0..44, parameter 0..255, not display letters |
+
+No nulls, booleans in integer fields, coercions, extra members, duplicate slots,
+empty changes/effects/entries or split note pairs are accepted. Runtime validation
+before transport is authoritative; SDK schema publishes bounds and strict nested
+objects. Local validation checks channel-independent values; native code decides
+channel applicability and validates each touched **merged** effect pair. Omitted
+partners, hidden slots, hold255 and unusual stored bytes remain unchanged.
+
+Success returns `ok`, `protocol`, identity/address, strict boolean `changed`,
+and decoded `before`/`after` objects with `raw` and all fields/effects. The adapter
+independently recomputes the full expected merge and rejects inconsistent replies.
+The tool is annotated destructive, non-idempotent, not read-only, closed-world:
+it can clear/replace the addressed cell, with no side effects outside that cell
+(other than its native undo/history bookkeeping and shared pattern references).
+
+Local rejection starts `Invalid cell arguments (local; not sent);`.
+A known native pre-mutation rejection reports
+`Cell edit rejected: CODE; no changes made.` Lost, timed out, malformed, duplicate,
+invalid or unrecognized replies instead report exactly:
+
+```text
+Cell edit outcome unknown. Re-read the cell and inspect native history; do not retry automatically.
+```
+
+Never interpret that as rejection or resend automatically. Missing local config
+reports `Cell edit not sent.`; startup permission remains independently native.
 
 ## Wire contract
 
@@ -89,6 +140,19 @@ is accepted even with a retained nonzero parameter. A parameter-only change to
 an existing corrupt effect ID fails range checking. Every stored slot is editable,
 regardless of the current number of visible columns.
 
+**Effect ID maintenance:** `Source/FamiTrackerTypes.h` defines `effect_t` with
+`EF_NONE=0` and 45 entries before `EF_COUNT`, so the adapter uses IDs 0..44.
+When this enum changes, update `EF_COUNT` in `tools/dnft_mcp_cell.py`, the tool
+help/ranges and tests together. The SDK test derives the count from the source
+and fails on drift; runtime does not parse installed C++ headers.
+
+The diagnostic probe accepts the wire form directly:
+`python3 tools/agent_bridge_probe.py set_cell T C P R ID32 BEFORE24 MASK3 PATCH24`.
+`--help` describes both `set_pitch` and `set_cell`. It checks strict mask/patch
+syntax and channel-independent ranges before connecting, sends once, validates
+the complete merge, and uses the same fixed unknown-outcome message on stderr
+with exit 1 and empty stdout when a post-dispatch reply cannot be trusted.
+
 ## Errors and history guarantees
 
 Errors use the existing exact shape `{"ok":false,"error":"CODE"}`.
@@ -124,6 +188,20 @@ Read context and decide explicitly; never force or automatically resend. Full
 comparison does not detect an intervening A-to-B-to-A change.
 
 ## Evidence and remaining acceptance
+
+The parent integrated portable suite passed **170/170 tests**, with no skips;
+`git diff --check` and shell syntax checks also passed. An independent **static**
+review found no actionable blockers (zero independent runtime probes). A baseline
+differential against `abe9efdc` matched 26 native replies, 13 probe exit/stdout/
+stderr checks, 26 SDK calls and the 13 existing tool schemas. The only allowed
+probe stderr difference was the requested `set_cell` choice in argparse usage.
+The initial exact differential failed on that expected help addition; the adjusted
+comparison passed. No application executable was built during these checks.
+
+`tests/test_dnft_mcp_cell.py` uses official SDK stdio sessions and the native TCP
+host fixture to exercise arguments, schema/discovery, masked merges, no-op/undo/
+redo, rejected-state preservation and one-send transport faults. This is portable,
+synthetic success only, not a live new-tool acceptance claim.
 
 `tests/test_native_cell_edit.py` exercises production TCP, grammar, numeric merge,
 serialization, equality and production History with a synthetic document/Action.

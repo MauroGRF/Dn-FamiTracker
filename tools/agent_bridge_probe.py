@@ -9,6 +9,7 @@ import sys
 
 from dnft_mcp_inspection import OPERATIONS, arguments
 import dnft_mcp_pitch as pitch
+import dnft_mcp_cell as cell
 
 
 def main():
@@ -19,15 +20,26 @@ def main():
         '. Follow reply next; null ends paging. Read-only edit_context: track[0-63] channel[0-27] '
         'pattern[0-255] row[0-255]. Writing set_pitch: same address, document_id[32 lowercase hex], '
         'expected_cell[24 lowercase hex], note[1-12], octave[0-7]. Requires independent native startup '
-        'opt-in; stale identity/full cell produces conflict. Never automatically retry a write; '
+        'opt-in; stale identity/full cell produces conflict. Writing set_cell: same address, '
+        'document_id[32 lowercase hex], expected_cell[24 lowercase hex], mask[3 lowercase hex], '
+        'patch[24 lowercase hex]. Nonzero 12-bit mask; bit0 selects first byte; note bits paired; '
+        'unselected patch bytes zero. Never automatically retry a write; '
         'lost/invalid reply means outcome unknown: re-read and inspect native history.')
-    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values()), default="status",
-                        help="read-only query (default: status), or opt-in writing set_pitch")
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell'), default="status",
+                        help="read-only query (default: status), or opt-in writing set_pitch/set_cell")
     parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
                         help="local port; defaults to DNFT_BRIDGE_PORT")
     args = parser.parse_args()
-    if args.command in pitch.TOOL_OPERATIONS.values():
+    is_cell = args.command == 'set_cell'
+    is_write = args.command in ('set_pitch', 'set_cell')
+    boundary = cell if is_cell else pitch
+    if is_cell:
+        try:
+            pitch_parameters = cell.positional(args.command, args.parameters)
+        except ValueError:
+            parser.error('invalid cell arguments; see --help for strict positional parameters')
+    elif args.command in pitch.TOOL_OPERATIONS.values():
         try:
             pitch_parameters = pitch.positional(args.command, args.parameters)
         except ValueError:
@@ -69,20 +81,20 @@ def main():
         if not response.endswith(b"\n") or response.count(b"\n") != 1:
             raise ValueError("incomplete or malformed bridge reply")
         raw = response.decode('ascii')
-        result = pitch.decode_reply(raw) if args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw)
+        result = pitch.decode_reply(raw) if is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw)
         if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             raise ValueError("invalid bridge reply")
-        if args.command in pitch.TOOL_OPERATIONS.values() and result['ok'] is True:
-            pitch.clean_reply(args.command, pitch_parameters, result)
-        if args.command == 'set_pitch' and result['ok'] is False:
+        if (is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
+            boundary.clean_reply(args.command, pitch_parameters, result)
+        if is_write and result['ok'] is False:
             # Keep well-formed native errors on stdout; diagnostics stay fixed/safe.
-            if pitch.rejection(result) == pitch.UNKNOWN:
-                print(pitch.UNKNOWN, file=sys.stderr)
+            if boundary.rejection(result) == boundary.UNKNOWN:
+                print(boundary.UNKNOWN, file=sys.stderr)
                 return 1
         sys.stdout.write(response.decode("ascii"))
         return 0 if result["ok"] else 1
     except (OSError, ValueError, UnicodeError, RecursionError) as error:
-        print(pitch.UNKNOWN if args.command == 'set_pitch' else f"Local agent bridge: {error}", file=sys.stderr)
+        print(boundary.UNKNOWN if is_write else f"Local agent bridge: {error}", file=sys.stderr)
         return 1
 
 
