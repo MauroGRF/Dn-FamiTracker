@@ -1,6 +1,33 @@
 # Native opt-in: change one existing pitch
 
-The bridge, bounded Python probe and MCP adapter now expose a **read-only edit context** and a separate **single-cell pitch operation**. Writes are closed by default, even with a valid bridge token. The launcher provides independent tracker-only startup opt-in. The launcher flag alone does not establish that a tracker binary supports writes: **the older default `54d8c73e` binary is not a write-capable build**. The new `e79ddb52` candidate passed all nine Windows CI jobs, but has not passed runtime acceptance. Do not send edits to the user's running tracker. Disposable-module Wine/MFC undo/load acceptance remains pending.
+The bridge, bounded Python probe and MCP adapter now expose a **read-only edit context** and a separate **single-cell pitch operation**. Writes are closed by default, even with a valid bridge token. The launcher provides independent tracker-only startup opt-in. The launcher flag alone does not establish that a tracker binary supports writes: **the older default `54d8c73e` binary is not a write-capable build**. The `e79ddb52` candidate passed all nine Windows CI jobs. Basic MCP pitch edits and native undo have now been observed on user-authorized disposable copies in the normal desktop Wine environment. Full redo/load/structural acceptance remains pending. Never target a user's document without explicit authorization.
+
+## Working desktop launch and observed manual checks
+
+Save the disposable copy and close the previous tracker normally before relaunching. From the repository root:
+
+```sh
+# Read-only bridge; preserve the normal desktop/audio environment.
+python3 tools/open_tracker_readonly.py
+
+# Explicit opt-in, only for an authorized disposable copy.
+python3 tools/open_tracker_readonly.py --allow-write
+```
+
+This helper reuses `.dnft-private/bridge.json` with `create=False`; it neither creates nor prints credentials. It removes inherited bridge port/token/write keys case-insensitively, then supplies the existing credentials and, only with the flag, exact write permission to the native execution environment. It does not override `HOME`, XDG variables, audio settings or `WINEPREFIX`. The project MCP registration uses the same config path. Every credential holder can write while the native gate is enabled; close and relaunch without the flag to disable it.
+
+**Do not use `manual_pitch_startup.sh` for this workflow.** It is a historical startup diagnostic with a new prefix, separate HOME/XDG directories, muted volume and no MCP connection setup. Its generated registry no longer disables Wine audio drivers, but it does not reproduce the working desktop environment. The automated isolated controller cycle remains stopped; these manual results do not retroactively pass it.
+
+| Human-assisted observation | Actual evidence |
+|---|---|
+| Connection and document status | MCP ping/pong; loaded document, initially unmodified, 1 track, 5 channels, 11 frames, 64 rows, tempo 150 / speed 3 |
+| Read-only and explicit write startup | `dnft_edit_context.write_enabled` observed false, then true after a user-controlled relaunch with `--allow-write` |
+| Existing-song cell, track/channel/pattern/row `0/0/0/0` | C-1 to C#1; readback preserved instrument `06`, volume `0F` and all four nonzero/empty effect slots exactly |
+| User-created document and seeded notes | New document identity observed; C-3 to C#3 at `0/0/0/0`, instrument `01`; readback changed only the note byte |
+| Explicit row `0A` in that document | D-3 to D#3 at `0/0/0/10`; readback changed only the note byte |
+| Native undo | User reverted the row `0A` action; MCP readback in the same document restored all 12 bytes exactly: `030301100000000000000000` |
+
+These are real manual desktop observations, not the failed isolated-fixture runs. Redo, conflict/no-op/rejection behavior in the native GUI, dirty-baseline structural sequences and replacement/load coverage remain unverified natively. Creation of notes/effects or song structure is not implemented. The broader pattern/structure scope is only a proposal.
 
 ## Safe workflow
 
@@ -43,7 +70,7 @@ The launcher removes inherited `DNFT_BRIDGE_ALLOW_WRITE` values from its shared 
 
 **This is not per-client authorization.** Clients still hold the shared bridge credential, so every holder can write while the native gate is enabled, despite not receiving the environment flag. Relaunch the tracker without opt-in to close that gate; changing a client's environment cannot revoke it in an already running tracker. The launcher never kills an existing editor. Close editors normally and preserve unsaved work.
 
-Older/read-only binaries may ignore the flag or lack the edit operations. Successful ping/status self-checks only establish read compatibility, **not write capability**; read `dnft_edit_context.write_enabled` on the explicitly selected CI-built candidate. Windows compilation passed; native runtime undo/load acceptance remains unverified. These launcher examples enable startup permission only; they do not perform a write.
+Older/read-only binaries may ignore the flag or lack the edit operations. Successful ping/status self-checks only establish read compatibility, **not write capability**; read `dnft_edit_context.write_enabled` on the explicitly selected CI-built candidate. Windows compilation passed and basic manual desktop edit/undo was observed; full redo/load/structural acceptance remains unverified. These launcher examples enable startup permission only; they do not perform a write.
 
 ## MCP tools and bounded probe (T3 implemented)
 
