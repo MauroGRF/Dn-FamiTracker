@@ -295,3 +295,11 @@ The human authorized Xvfb and MinGW plus necessary dependencies, **without upgra
 The read-only pacman plan succeeded with empty stderr and proposed only six new packages: `xorg-server-xvfb`, `mingw-w64-binutils`, `mingw-w64-crt`, `mingw-w64-headers`, `mingw-w64-winpthreads`, `mingw-w64-gcc`. Their combined download is **321,696,438 bytes** (~322 MB); every package is currently absent. No package was installed, upgraded or removed. Installed disk usage was not measured; the package manager's actual confirmation must be checked before approval.
 
 Installation therefore needs a human-owned terminal outside the agent. Do not disable sandbox protections, share passwords, refresh/upgrade the whole system, fall back to the user's display/prefix, or treat successful installation as native behavioral acceptance. A changed package plan involving existing-package upgrades/removals is outside the granted scope.
+
+A bounded independent static review accepted the proposed plan and human-owned handoff (S6 only), with zero installer/test/runtime executions. In the human's own normal terminal, the authorized command is:
+
+```sh
+sudo pacman -S --needed xorg-server-xvfb mingw-w64-gcc
+```
+
+This deliberately omits repository refresh, system upgrade and automatic confirmation. Before accepting pacman's transaction, check that it contains only the necessary new packages and acceptable disk usage. Cancel if it proposes upgrades, removals, held-package changes or anything outside this scope. For stale indexes, 404s or unsatisfied dependencies, stop and retain the error; do not blindly add `-Sy` or `-Syu`. Completion must be reported before the agent rechecks tool availability and resumes isolated native acceptance. No agent privilege escalation or sandbox change is authorized by this handoff.
