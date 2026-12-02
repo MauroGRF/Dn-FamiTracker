@@ -31,6 +31,7 @@
 #include "LocalAgentNoteAction.h"
 #include "LocalAgentFramePatternAction.h"
 #include "LocalAgentFrameInsertionAction.h"
+#include "LocalAgentCellBatchAction.h"
 #include "ExportDialog.h"
 #include "CreateWaveDlg.h"
 #include "InstrumentEditDlg.h"
@@ -1806,6 +1807,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				if (!doc->IsFileLoaded())
 					return request.kind == LocalAgentInspection::Kind::Status ?
 						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
+				if (request.kind == LocalAgentInspection::Kind::SetCells)
+					return AgentCellBatchRequest(request.batch, *doc);
 				if (request.kind == LocalAgentInspection::Kind::InsertFrame)
 					return AgentFrameInsertionRequest(request.insertion, *doc);
 				if (request.kind == LocalAgentInspection::Kind::SetFramePattern)
@@ -3896,4 +3899,57 @@ void CMainFrame::OnUpdateSpeedCustom(CCmdUI *pCmdUI)
 
 	pCmdUI->Enable(!theApp.IsPlaying());		// // //
 	pCmdUI->SetCheck(pDoc->GetEngineSpeed() != 0);
+}
+
+std::string CMainFrame::AgentCellBatchRequest(const LocalAgentCellBatch::Request &request, CFamiTrackerDoc &doc)
+{
+    using BatchAction = LocalAgentCellBatchAction<CFamiTrackerDoc, stChanNote>;
+    LocalAgentCellBatch::Plan<stChanNote> plan;
+    std::string reply;
+    std::unique_ptr<BatchAction> action;
+    try {
+        if (auto *error = LocalAgentCellBatch::Prepare(request, doc, plan,
+                [&doc](const auto &r, const auto &n) { return ValidateAgentCell(r, doc, n); }))
+            return LocalAgentEdit::Error(error);
+        reply = LocalAgentCellBatch::Result(request, plan);
+        if (!plan.changed) return reply;
+        std::vector<CFamiTrackerDoc::CellBatchStorage::Cell> changes;
+        changes.reserve(plan.changed);
+        for (const auto &cell : plan.cells)
+            if (!(cell.before == cell.after))
+                changes.push_back({cell.channel, cell.pattern, cell.row, cell.before, cell.after});
+        auto storage = doc.PrepareCellBatchStorage(request.track, changes);
+        m_history->PrepareCapacity();
+        action = std::make_unique<BatchAction>(doc, request, plan, std::move(storage), ValidateAgentCell, UPDATE_PATTERN);
+    }
+    catch (const std::bad_alloc &) { return LocalAgentEdit::Error("allocation_failed"); }
+    catch (const std::invalid_argument &) { return LocalAgentEdit::Error("conflict"); }
+
+    auto *recorded = action.release();
+    bool historyOwnsAction = false;
+    try {
+        const bool accepted = AddAction(recorded);
+        if (!accepted) {
+            recorded = nullptr; // AddAction deletes rejected actions itself.
+            return LocalAgentEdit::Error("conflict");
+        }
+        historyOwnsAction = true; // Push is the final, pre-reserved AddAction step.
+        m_agentHistory = doc.AgentLifetime();
+        if (!recorded->Commit()) return LocalAgentEdit::Error("outcome_unknown");
+        for (const auto &cell : plan.cells) {
+            stChanNote readback;
+            if (!doc.ReadPatternNote(request.track, cell.pattern, cell.channel, cell.row, &readback) ||
+                    !(readback == cell.after)) return LocalAgentEdit::Error("outcome_unknown");
+        }
+    }
+    catch (CException *error) {
+        if (!historyOwnsAction) delete recorded;
+        error->Delete();
+        return LocalAgentEdit::Error("outcome_unknown");
+    }
+    catch (...) {
+        if (!historyOwnsAction) delete recorded;
+        return LocalAgentEdit::Error("outcome_unknown");
+    }
+    return reply;
 }

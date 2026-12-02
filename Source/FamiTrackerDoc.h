@@ -203,6 +203,10 @@ public:
 	void			SetDataAtPattern(unsigned int Track, unsigned int Pattern, unsigned int Channel, unsigned int Row, const stChanNote *pData);
 	void			GetDataAtPattern(unsigned int Track, unsigned int Pattern, unsigned int Channel, unsigned int Row, stChanNote *pData) const;
 	bool ReadPatternNote(unsigned int Track, unsigned int Pattern, unsigned int Channel, unsigned int Row, stChanNote *pData) const;
+	using CellBatchStorage = CPatternData::CellBatchStorage;
+	CellBatchStorage PrepareCellBatchStorage(unsigned int Track, const std::vector<CellBatchStorage::Cell> &cells) const;
+	bool MatchesCellBatchStorage(unsigned int Track, const CellBatchStorage &batch) const;
+	bool ExchangeCellBatchStorage(unsigned int Track, CellBatchStorage &batch) noexcept;
 
 	void			ClearPatterns(unsigned int Track);
 	void			ClearPattern(unsigned int Track, unsigned int Frame, unsigned int Channel);

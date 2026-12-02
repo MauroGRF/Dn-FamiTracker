@@ -301,6 +301,8 @@ add_executable(${exe}
         Source/LocalAgentFramePatternAction.h
         Source/LocalAgentFrameInsertion.h
         Source/LocalAgentFrameInsertionAction.h
+        Source/LocalAgentCellBatch.h
+        Source/LocalAgentCellBatchAction.h
         Source/FamiTracker.cpp
         Source/FamiTracker.h
         Source/FamiTrackerDoc.cpp

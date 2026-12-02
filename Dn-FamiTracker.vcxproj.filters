@@ -782,6 +782,12 @@
     <ClInclude Include="Source\LocalAgentFrameInsertionAction.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Source\LocalAgentCellBatch.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\LocalAgentCellBatchAction.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Source\LocalAgentFramePatternAction.h">
       <Filter>Header Files</Filter>
     </ClInclude>

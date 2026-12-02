@@ -5729,3 +5729,21 @@ void CFamiTrackerDoc::MakeKraid()			// // // Easter Egg
 	// Done
 	delete kraidRow, kraidSeq;
 }
+
+// Called only under the existing UI-thread document mutex. Resolve the current
+// track each time; history does not retain a potentially replaced track pointer.
+CFamiTrackerDoc::CellBatchStorage CFamiTrackerDoc::PrepareCellBatchStorage(unsigned int Track,
+    const std::vector<CellBatchStorage::Cell> &cells) const
+{
+    if (Track >= GetTrackCount() || !m_pTracks[Track])
+        throw std::invalid_argument("batch track");
+    return m_pTracks[Track]->PrepareCellBatchStorage(cells);
+}
+bool CFamiTrackerDoc::MatchesCellBatchStorage(unsigned int Track, const CellBatchStorage &batch) const
+{
+    return Track < GetTrackCount() && m_pTracks[Track] && m_pTracks[Track]->MatchesCellBatchStorage(batch);
+}
+bool CFamiTrackerDoc::ExchangeCellBatchStorage(unsigned int Track, CellBatchStorage &batch) noexcept
+{
+    return Track < GetTrackCount() && m_pTracks[Track] && m_pTracks[Track]->ExchangeCellBatchStorage(batch);
+}

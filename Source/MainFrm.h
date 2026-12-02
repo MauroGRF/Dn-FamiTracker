@@ -31,6 +31,7 @@
 #include "FindDlg.h"		// // //
 #include "PatternData.h"
 #include "LocalAgentEdit.h"
+#include "LocalAgentCellBatch.h"
 #include "LocalAgentFramePattern.h"
 #include "LocalAgentFrameInsertion.h"
 
@@ -116,6 +117,7 @@ public:
 	bool	InvalidateAgentHistory();
 	bool	AgentHistoryStale() const;
 	std::string AgentPitchRequest(const LocalAgentEdit::Request &request, CFamiTrackerDoc &doc);
+	std::string AgentCellBatchRequest(const LocalAgentCellBatch::Request &request, CFamiTrackerDoc &doc);
 	std::string AgentFramePatternRequest(const LocalAgentFramePattern::Request &request, CFamiTrackerDoc &doc);
 	std::string AgentFrameInsertionRequest(const LocalAgentFrameInsertion::Request &request, CFamiTrackerDoc &doc);
 

@@ -1,8 +1,9 @@
 # Edit a phrase as one native transaction
 
-**Implementation in progress.** The current tracker candidate does not expose
-`dnft_set_cells` yet. The goal is one MCP request for multiple cells, full
-prevalidation, and one native Undo action—not a client loop of `set_cell` calls.
+**Native implementation passes portable checks.** The installed Windows candidate
+still does not expose `dnft_set_cells`. Native grouped transactions and application
+dispatch are wired in source; the SDK/probe boundary is the next commit slice.
+The operation uses full prevalidation and one Undo, not a loop of cell writes.
 Existing single-cell and frame-reference tools keep their contracts.
 
 ## Scope
@@ -35,7 +36,9 @@ An exception after recording/publication or a lost/invalid reply remains an
 
 ## Current evidence
 
-- A public native TCP test observed RED: `set_cells` returns `unknown_command`.
+- Initial public TCP RED was `unknown_command`; the current eleven public native
+  tests pass, exercising production parser/core/action/storage/History with a
+  modeled Document, not actual MFC UI locking or compatibility callbacks.
 - Six focused storage tests pass, exercising the production helper and actual
   `stChanNote` equality through a raw-table fixture. `CPatternData.h` compiles
   with a CString stand-in; no actual MFC document or callbacks run.
@@ -44,6 +47,10 @@ An exception after recording/publication or a lost/invalid reply remains an
   publication/Undo/Redo, legacy-edit and overlapping-batch interleaving,
   duplicates, address bounds and the 512-cell limit.
 
-Native dispatch/action/transport, SDK and regression verification are still
-pending. No open song, installed executable, credentials or bridge settings
+Native tests cover last-entry rejection, duplicates, permission even for no-op,
+allocation failures, all-no-op redo preservation, history capacity/interleaving,
+post-recording UNKNOWN, framing and dedicated request/reply caps. Recording,
+publication and readback pass with all fixture allocations disabled. Maximal-width
+512-entry messages use 33,459 request bytes and at most 64,641 reply bytes.
+SDK/probe and complete regression verification follow in separate slices. No open song, installed executable, credentials or bridge settings
 were changed. Windows compilation and live batch acceptance need later proof.
