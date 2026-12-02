@@ -2,10 +2,11 @@
 
 `frame_matrix` captures a read-only, row-aligned page across selected channels in
 one native document/UI lock. A 64-row, five-channel frame fits in **one capture**.
-The native application build and live acceptance are **deferred** until the later
-frame-management integration; portable tests do not mean today's executable has
-this command. An old executable returns `unknown_command`: request an updated
-tracker, never silently fall back to per-channel reads.
+A native candidate for commit `837deb9a` has been compiled and downloaded; see
+[Candidate build](#candidate-build). **Live acceptance is still pending** and the
+launcher/active executable have not been changed. An old executable returns
+`unknown_command`: request an updated tracker, never silently fall back to
+per-channel reads.
 
 ## MCP quick path
 
@@ -244,6 +245,33 @@ reply validation, both views, labels/escapes, errors and probe stdout/stderr/exi
 The pure boundary/renderer lives in `tools/dnft_mcp_matrix.py`; dispatch and
 transport integration remain in `tools/dnft_mcp.py` and `tools/agent_bridge_probe.py`.
 The synthetic modified flag and counters do **not** prove native pattern
-allocation behavior, MFC integration, lock timing, Windows compilation, or live
-application support. Those require the explicitly deferred native build/live
-acceptance under S2.
+allocation behavior, MFC execution, lock timing or live application support.
+Windows compilation has separate CI evidence below; live acceptance remains
+pending under S2.
+
+## Candidate build
+
+[GitHub Actions run 46776487667](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/46776487667)
+succeeded for exact source commit `837deb9acbf657fa8258b7807dc43a5b93721c08`:
+cc65 plus all eight Windows builds (x64/Win32 × Release/Debug/ASAN-Release/ASAN-Debug).
+
+The downloaded x64 Release candidate is:
+
+```text
+artifacts/mcp-frame-matrix/837deb9a/app/Dn-FamiTracker.exe
+```
+
+Its artifact ZIP was SHA-256 verified against GitHub's published digest; archive
+paths were checked before extraction, and the executable was checked as x64
+PE32+. Executable SHA-256:
+
+```text
+e445c1b3d39ef70f7719ce63ea6b55a345febb026bb322cb69a3d958df500d05
+```
+
+Local run metadata, artifact metadata and hashes are preserved in
+`artifacts/mcp-frame-matrix/837deb9a/verification.json` and adjacent files.
+The prior candidate, launcher and open application remain untouched. This proves
+compilation and artifact integrity, **not live matrix correctness**. Opening or
+activating this candidate and testing a disposable module require a separate
+authorized step; the launcher still targets the previous complete-cell candidate.
