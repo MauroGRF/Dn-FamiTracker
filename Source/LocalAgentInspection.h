@@ -3,6 +3,7 @@
 #pragma once
 #include "FamiTrackerTypes.h"
 #include "LocalAgentEdit.h"
+#include "LocalAgentCellBatch.h"
 #include "LocalAgentFrameInspection.h"
 #include "LocalAgentFramePattern.h"
 #include "LocalAgentFrameInsertion.h"
@@ -10,10 +11,11 @@
 #include <string>
 
 namespace LocalAgentInspection {
-enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix, SetFramePattern, InsertFrame };
+enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix, SetFramePattern, InsertFrame, SetCells };
 struct Request {
 	Kind kind = Kind::Status;
 	LocalAgentEdit::Request edit;
+	LocalAgentCellBatch::Request batch;
 	LocalAgentFrameInspection::Request matrix;
 	LocalAgentFramePattern::Request framePattern;
 	LocalAgentFrameInsertion::Request insertion;
@@ -29,6 +31,10 @@ inline const char *Parse(const std::string &text, Request &request)
 {
 	auto space = text.find(' ');
 	auto verb = text.substr(0, space);
+	if (verb == "set_cells") {
+		request.kind = Kind::SetCells;
+		return LocalAgentCellBatch::Parse(text, request.batch);
+	}
 	if (verb == "insert_frame") {
 		request.kind = Kind::InsertFrame;
 		return LocalAgentFrameInsertion::Parse(text, request.insertion);
