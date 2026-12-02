@@ -27,6 +27,7 @@ import dnft_mcp_cell as cell
 import dnft_mcp_matrix as matrix
 import dnft_mcp_frame as frame
 import dnft_mcp_insertion as insertion
+import dnft_mcp_batch as batch
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -77,6 +78,11 @@ class ReadOnlyMCPServer(MCPServer):
                 cell.arguments('set_cell', arguments)
             except (ValueError, KeyError, TypeError, OverflowError):
                 raise ToolError(cell.INVALID) from None
+        if name == 'dnft_set_cells':
+            try:
+                batch.arguments('set_cells', arguments)
+            except (ValueError, KeyError, TypeError, OverflowError):
+                raise ToolError(batch.INVALID) from None
         return await super().call_tool(name, arguments, context)
 
 
@@ -89,17 +95,25 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     """Use the existing bounded probe; never expose raw diagnostics or extra fields."""
     positional = []
     is_pitch = command in pitch.TOOL_OPERATIONS.values()
+    is_batch = command == 'set_cells'
     is_cell = command == 'set_cell'
     is_matrix = command == 'frame_matrix'
     is_frame = command == 'set_frame_pattern'
     is_insertion = command == 'insert_frame'
-    is_write = command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame')
-    boundary = insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
+    is_write = command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame', 'set_cells')
+    boundary = batch if is_batch else insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
     unavailable = boundary.UNKNOWN if is_write else UNAVAILABLE
-    not_sent = ('Frame insertion not sent. ' if is_insertion else
+    not_sent = ('Cell batch not sent. ' if is_batch else 'Frame insertion not sent. ' if is_insertion else
                 'Frame pattern assignment not sent. ' if is_frame else
                 'Cell edit not sent. ' if is_cell else 'Pitch edit not sent. ') if is_write else ''
-    if is_insertion:
+    body = None
+    if is_batch:
+        try:
+            body = batch.arguments(command, parameters)
+            wire_parameters = batch.positional(command, body)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            raise ToolError(batch.INVALID) from None
+    elif is_insertion:
         try:
             positional = [str(value) for value in insertion.arguments(command, parameters)]
         except ValueError:
@@ -140,13 +154,17 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
             raise ToolError(not_sent + str(error)) from None
     try:
         result = subprocess.run([sys.executable, str(PROBE), command, *positional],
-                                capture_output=True, text=True, timeout=4, check=False, env=env)
+                                capture_output=True, text=True, timeout=4, check=False, env=env,
+                                **({'input': body} if is_batch else {}))
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         raise ToolError(unavailable) from None
     if result.returncode == 2:
         raise ToolError(not_sent +
                         "Set a valid DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in the MCP server environment.")
     try:
+        if is_batch and (len(result.stdout) > batch.LIMIT or '\r' in result.stdout or
+                         not result.stdout.endswith('\n') or result.stdout.count('\n') != 1):
+            raise ValueError('invalid batch framing')
         data = (matrix.decode_reply(result.stdout) if is_matrix else
                 pitch.decode_reply(result.stdout) if is_write else json.loads(result.stdout))
     except (ValueError, TypeError, UnicodeError, RecursionError):
@@ -163,6 +181,11 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
             if code == 'unknown_command':
                 raise ToolError(matrix.UPDATED)
         raise ToolError(ERRORS.get(code, UNAVAILABLE) if isinstance(code, str) else UNAVAILABLE)
+    if is_batch:
+        try:
+            return batch.clean_reply(command, wire_parameters, data)
+        except (ValueError, TypeError, RecursionError):
+            raise ToolError(unavailable) from None
     if is_insertion:
         try:
             return insertion.clean_reply(command, parameters, data)
@@ -443,6 +466,30 @@ def dnft_set_cell(track: Slot, channel: Channel, pattern: ByteIndex, row: ByteIn
     """
     return query_bridge('set_cell', track=track, channel=channel, pattern=pattern, row=row,
                         document_id=document_id, expected_cell=expected_cell, changes=changes)
+
+
+@with_config(ConfigDict(extra='forbid', strict=True))
+class BatchCell(TypedDict):
+    channel: Channel
+    pattern: ByteIndex
+    row: ByteIndex
+    expected_cell: ExpectedCell
+    changes: CellChanges
+
+
+@server.tool(annotations=CELL_WRITE)
+def dnft_set_cells(track: Slot, document_id: DocumentID,
+                   cells: Annotated[list[BatchCell], Field(min_length=1, max_length=512)]) -> dict[str, object]:
+    """Edit 1..512 unique physical cells in one native transaction and one Undo.
+
+    Explicit expected full cells and strict CellChanges, one track/document; no
+    implicit reads. Shared pattern references all observe the same edited cell.
+    Validate all before applying any; no-op entries remain in request-order results.
+    Startup permission required even for all-no-op (preserves history/redo/modified).
+    Unknown outcome: re-read cells and inspect history; never automatically retry.
+    Requires an updated tracker, no loop/fallback. Windows runtime proof deferred.
+    """
+    return query_bridge('set_cells', track=track, document_id=document_id, cells=cells)
 
 
 if __name__ == "__main__":

@@ -54,6 +54,72 @@ class BatchMCPTests(unittest.IsolatedAsyncioTestCase):
         async with listener:
             yield listener.sockets[0].getsockname()[1], state
 
+    async def test_schema(self):
+        async with self.session(None, None) as client:
+            tools = {t.name:t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
+            self.assertIn('dnft_set_cells', tools)
+            self.assertEqual(len(tools), 18)
+            tool = tools['dnft_set_cells']
+            self.assertEqual(tool['annotations'], dict(title=None, readOnlyHint=False,
+                destructiveHint=True, idempotentHint=False, openWorldHint=False))
+            schema = tool['inputSchema']
+            self.assertEqual(set(schema['required']), {'track','document_id','cells'})
+            cells = schema['properties']['cells']
+            self.assertEqual((cells['minItems'],cells['maxItems']), (1,512))
+            item = schema['$defs'][cells['items']['$ref'].split('/')[-1]]
+            self.assertFalse(item['additionalProperties'])
+            self.assertEqual(set(item['required']), {'channel','pattern','row','expected_cell','changes'})
+
+    async def test_local_strict_before_any_send(self):
+        async with self.fixture(reply()) as (port,state), self.session(port) as client:
+            valid = arguments()
+            cases = [{}, dict(valid, extra=1)]
+            for key in valid:
+                cases += [dict(valid, **{key:v}) for v in (None, True, 0.0, '0')]
+            for entries in ([], [valid['cells'][0]]*513, [valid['cells'][0]]*2, [None]):
+                cases.append(dict(valid, cells=entries))
+            for key in valid['cells'][0]:
+                for value in (None, True, 0.0):
+                    cases.append(dict(valid, cells=[dict(valid['cells'][0], **{key:value})]))
+            for bad in ({'volume':True}, {}, {'note':{'note':0,'octave':1}},
+                        {'effects':[{'slot':0}]}, {'volume':0,'extra':1}):
+                cases.append(dict(valid, cells=[dict(valid['cells'][0], changes=bad)]))
+            cases.append(dict(valid, cells=[valid['cells'][0],dict(valid['cells'][0],row=1,changes={})]))
+            for args in cases:
+                with self.subTest(args=args):
+                    result = await client.call_tool('dnft_set_cells', args)
+                    self.assertTrue(result.is_error)
+                    self.assertEqual(result.content[0].text, INVALID)
+                    self.assertEqual(state, dict(requests=[],applied=0))
+
+    async def test_public_batch_decoded_one_send_and_poison(self):
+        payload = reply()
+        async with self.fixture(lambda: json.dumps(payload).encode()+b'\n') as (port,state), self.session(port) as client:
+            result = await client.call_tool('dnft_set_cells', arguments())
+            self.assertFalse(result.is_error, result.model_dump_json())
+            self.assertEqual(result.structured_content['cells'][0]['before']['raw'], RAW)
+            self.assertEqual(result.structured_content['cells'][0]['after']['raw'], reply()['cells'][0]['after'])
+            self.assertEqual(len(state['requests']), 1)
+            self.assertTrue(state['requests'][0].startswith((base.TOKEN+'\tset_cells 0 '+IDENTITY+' 1 ').encode()))
+            poisons = [dict(reply(), **{k:v}) for k,v in [('changed_count',0),('changed_count',True),
+                ('changed',False),('protocol',True),('track',True),('document_id','b'*32),('extra',1),('cells',[])]]
+            for key,value in [('before','ff'*12),('after',RAW),('row',1),('channel',True),('changed',1),('extra',0)]:
+                bad = reply(); bad['cells'][0][key] = value; poisons.append(bad)
+            for bad in poisons:
+                payload.clear(); payload.update(bad)
+                prior = len(state['requests'])
+                result = await client.call_tool('dnft_set_cells', arguments())
+                self.assertEqual(result.content[0].text, 'Error executing tool dnft_set_cells: '+UNKNOWN)
+                self.assertEqual(len(state['requests']), prior+1)
+
+    async def test_unknown_command_no_fallback(self):
+        async with self.fixture(dict(ok=False,error='unknown_command')) as (port,state), self.session(port) as client:
+            result = await client.call_tool('dnft_set_cells', arguments())
+            self.assertTrue(result.is_error)
+            self.assertEqual(result.content[0].text, 'Error executing tool dnft_set_cells: '+UPDATED)
+            self.assertEqual(len(state['requests']), 1)
+
+
 class ProbeBatchTests(unittest.IsolatedAsyncioTestCase):
     fixture = BatchMCPTests.fixture
 
@@ -127,6 +193,91 @@ class ProbeBatchTests(unittest.IsolatedAsyncioTestCase):
             async with self.fixture(bad) as (port,state):
                 self.assertEqual(await self.run_probe(port,body),(1,b'',(UNKNOWN+'\n').encode()))
                 self.assertEqual(len(state['requests']),1)
+
+
+# This class crosses official MCP stdio -> production probe/TCP -> production
+# native parser/core/action/storage/History. Only Document/MFC compatibility is
+# modeled. The separate TCP-poison tests above establish no-resend semantics.
+import test_native_cell_batch as native
+
+
+@unittest.skipIf(base.ClientSession is None, 'Official MCP SDK required')
+class BatchNativeMCPTests(unittest.IsolatedAsyncioTestCase):
+    setUpClass = classmethod(native.BatchTests.setUpClass.__func__)
+    tearDownClass = classmethod(native.BatchTests.tearDownClass.__func__)
+    session = base.MCPTests.session
+    start = native.BatchTests.start
+    stop = staticmethod(native.BatchTests.stop)
+    connect = native.BatchTests.connect
+    exchange = native.BatchTests.exchange
+    request = native.BatchTests.request
+    context = native.BatchTests.context
+    control = native.BatchTests.control
+
+    def entries(self, port, addresses, volume=0):
+        return [dict(channel=c,pattern=p,row=r,
+            expected_cell=self.context(port,f'0 {c} {p} {r}')['cell'],
+            changes=dict(volume=volume)) for c,p,r in addresses]
+
+    async def test_real_native_joint_write_rejection_and_single_undo_redo(self):
+        port = self.start()
+        baseline = self.request(port,'status')
+        entries = self.entries(port,[(0,0,4),(1,255,1)])
+        self.assertEqual(entries[0]['expected_cell'][2:4],'ff')  # Untouched corrupt octave.
+        args = dict(track=0,document_id=baseline['document_id'],cells=entries)
+        async with self.session(port) as client:
+            reply = await client.call_tool('dnft_set_cells',args)
+            self.assertFalse(reply.is_error,reply.model_dump_json())
+            self.assertEqual(reply.structured_content['changed_count'],2)
+            applied = self.request(port,'status')
+            self.assertEqual((applied['history'],applied['writes'],applied['actions']), (1,1,1))
+            self.assertEqual(applied['hidden_cell'],baseline['hidden_cell'])
+            for entry,result in zip(entries,reply.structured_content['cells']):
+                self.assertEqual(result['before']['raw'],entry['expected_cell'])
+                address = f"0 {entry['channel']} {entry['pattern']} {entry['row']}"
+                self.assertEqual(self.context(port,address)['cell'],result['after']['raw'])
+            bad = copy.deepcopy(args)
+            for entry in bad['cells']:
+                entry['expected_cell'] = self.context(port,f"0 {entry['channel']} {entry['pattern']} {entry['row']}")['cell']
+                entry['changes'] = dict(volume=1)
+            bad['cells'][-1]['expected_cell'] = 'ff'*12
+            rejected = await client.call_tool('dnft_set_cells',bad)
+            self.assertEqual(rejected.content[0].text,'Error executing tool dnft_set_cells: Cell batch rejected: conflict; no changes made.')
+            self.assertEqual(self.request(port,'status'),applied)
+            self.control(port,1)
+            undone = self.request(port,'status')
+            for key in ('note_fingerprint','allocations','modified'):
+                self.assertEqual(undone[key],baseline[key],key)
+            noop = copy.deepcopy(args)
+            for entry in noop['cells']: entry['changes'] = dict(volume=16)
+            reply = await client.call_tool('dnft_set_cells',noop)
+            self.assertFalse(reply.is_error,reply.model_dump_json())
+            self.assertEqual((reply.structured_content['changed'],reply.structured_content['changed_count']), (False,0))
+            self.assertEqual(self.request(port,'status'),undone)
+            self.control(port,2)
+            self.assertEqual(self.request(port,'status')['note_fingerprint'],applied['note_fingerprint'])
+
+    async def test_real_512_cells_through_bounded_stdin_and_one_history_item(self):
+        port = self.start()
+        state = self.request(port,'status')
+        raw = '000040100000000000000000'
+        entries = [dict(channel=27,pattern=255-i//156,row=100+i%156,
+            expected_cell=raw,changes=dict(volume=0)) for i in range(512)]
+        async with self.session(port) as client:
+            reply = await client.call_tool('dnft_set_cells',dict(track=63,
+                document_id=state['document_id'],cells=entries))
+            self.assertFalse(reply.is_error,reply.model_dump_json())
+            self.assertEqual(reply.structured_content['changed_count'],512)
+            self.assertEqual(len(reply.structured_content['cells']),512)
+            for entry,result in zip(entries,reply.structured_content['cells']):
+                for key in ('channel','pattern','row'): self.assertEqual(result[key],entry[key])
+                self.assertEqual(result['after']['raw'],raw[:6]+'00'+raw[8:])
+            after = self.request(port,'status')
+            self.assertEqual((after['history'],after['writes'],after['actions']), (1,1,1))
+            self.control(port,1)
+            undone = self.request(port,'status')
+            for key in ('note_fingerprint','allocations','modified'):
+                self.assertEqual(undone[key],state[key],key)
 
 
 if __name__ == '__main__':

@@ -1,75 +1,116 @@
-# Edit a phrase as one native transaction
+# Edit a phrase with one native Undo
 
-**Native implementation passes portable checks.** The installed Windows candidate
-still does not expose `dnft_set_cells`. Native grouped transactions and application
-dispatch are wired in source; the SDK/probe boundary is the next commit slice.
-The operation uses full prevalidation and one Undo, not a loop of cell writes.
-Existing single-cell and frame-reference tools keep their contracts.
+**Portable implementation under verification.** The installed Windows candidate
+`35eac703` does not implement this operation. This source change needs a later,
+separately authorized Windows build and live acceptance test. Do not send it to
+the open song or assume that reconnecting alone upgrades the tracker.
 
-## Scope
+## One call, explicit before-cells
 
-The planned API takes one track, document identity and an ordered array of
-1–512 cells. Each cell has explicit channel/pattern/row, the complete expected
-12-byte cell, and the same partial changes accepted by `dnft_set_cell`.
-Frame-reference assignments are separate operations.
+`dnft_set_cells(track, document_id, cells)` edits 1–512 unique physical cells in
+request order. Each entry supplies `channel`, `pattern`, `row`, `expected_cell`
+(the complete 12-byte lowercase hexadecimal cell), and the same nonempty strict
+`changes` object accepted by `dnft_set_cell`.
 
-All entries must pass identity, address, before-cell, merged-note and native
-instrument/effect validation before storage or logical history changes.
-Duplicate addresses are rejected. An all-no-op batch must preserve modified
-state, redo and history. Mixed batches report every entry, changing only those
-whose merged cell differs.
+For example, after explicitly reading both cells and checking instruments:
 
-## Detached storage
+```python
+await client.call_tool("dnft_set_cells", {
+    "track": 0,
+    "document_id": context0["document_id"],
+    "cells": [
+        {"channel": 0, "pattern": selected_pattern, "row": 0,
+         "expected_cell": context0["cell"]["raw"],
+         "changes": {"note": {"note": 1, "octave": 4}, "instrument": 0}},
+        {"channel": 0, "pattern": selected_pattern, "row": 4,
+         "expected_cell": context4["cell"]["raw"],
+         "changes": {"note": {"note": 5, "octave": 4}, "instrument": 0}}
+    ]
+})
+```
+
+Both contexts must identify the same document, track and intended addresses.
+Snapshots are not reservations or revision numbers. The tool performs no implicit
+reads, no loop of native single-cell writes and no automatic retries.
+
+The native side validates **every** identity, address, complete before-cell,
+merged touched field and native instrument/effect compatibility before preparing
+storage or changing logical history. Retained untouched bytes are not silently
+normalized. Invalid final entries reject the whole batch. Duplicate addresses
+are rejected even if their patches are identical.
+
+Addresses are physical pattern cells: every frame referencing an edited pattern
+sees its changes. Frame-reference assignments and frame insertion remain separate
+operations; this tool does not construct an entire frame transaction.
+
+## Results and history
+
+Success returns `ok`, `protocol`, `document_id`, `track`, `changed`,
+`changed_count`, and ordered `cells`. Each result entry contains its address,
+`changed`, and decoded `before`/`after` cell objects with lossless `raw` bytes.
+The SDK independently checks every address, before-cell, merge, flag and count.
+
+A changed batch creates one nonmerging native History action, sharing the normal
+64-entry history with manual and other agent edits. One Undo/Redo exchanges the
+whole batch. Mixed batches report no-op entries but stage only changed patterns.
+An all-no-op batch preserves modified state, allocations, redo and history, but
+still requires native startup write permission.
+
+A complete, recognized precommit rejection establishes that the batch was not
+applied. A lost, malformed, mismatching or post-recording reply is **UNKNOWN**,
+including exceptions after publication or a readback failure. Re-read state and
+inspect native history; never automatically resend or issue inverse writes.
+`unknown_command` requires an updated tracker, not a single-cell fallback.
+
+## Native transport and probe
+
+The additive native command is:
+
+```text
+set_cells TRACK DOCUMENT_ID COUNT (CHANNEL PATTERN ROW BEFORE MASK PATCH)*COUNT
+```
+
+Integers are canonical decimal; identities, before-cells, masks and patches are
+fixed-width lowercase hexadecimal, as for `set_cell`. The native reply uses raw
+24-character before/after strings; the SDK decodes those into cell objects.
+
+Only this operation receives a 65,536-byte request cap and 131,072-byte reply cap,
+including credential, tab and terminal LF where applicable. Ordinary operations
+retain their 256/2,048-byte limits; matrix reads retain their separate 32,768-byte
+reply cap. Authentication and the exact native startup write gate are unchanged.
+The native two-second deadline, three-second socket timeout and four-second
+probe-process timeout are not extended.
+
+The probe takes **no positional payload arguments** for `set_cells`. Its bounded
+ASCII stdin contains `TRACK DOCUMENT_ID COUNT ...`, without a trailing newline;
+it obtains the credential through the existing private configuration/environment
+route. The SDK uses this stdin path rather than placing a large batch in Windows
+argv. Older operations do not consume batch stdin. Invalid input is rejected
+before socket creation; one validated request is sent once.
+
+## Detached storage and proof limits
 
 `PatternBatchStorage.h` prepares full 256-row arrays by unique channel/pattern.
 Preparation owns its allocations without publishing them to `CPatternData`.
-This preserves hidden rows and previously absent pattern storage on failure.
-Before initial publication, the prepared transaction checks the original full
-arrays and allocation topology, including untouched rows.
+Before initial publication it checks original full arrays and allocation topology,
+including untouched rows. Publication and Undo/Redo exchange owned pointers
+without allocating. Undo can restore absent storage, not merely an allocated
+empty pattern. Native action revalidation does not build another allocating plan
+inside recording/commit.
 
-Publication and subsequent Undo/Redo exchange owned pointers without allocating.
-Undo can restore a genuinely absent pattern, not merely an allocated empty one.
-The caller must hold the document lock and enforce document/track lifetime.
-MFC modified/title/view callbacks and history ownership are outside this helper.
-An exception after recording/publication or a lost/invalid reply remains an
-**unknown outcome**; no automatic resend or compensating write is permitted.
+The caller holds the document lock and enforces document/track lifetime. MFC
+modified/title/view callbacks can throw after recording or publication, which
+requires UNKNOWN rather than a universal rollback claim.
 
-## Bounded batch probe
+Current observed checks include six production storage tests, eleven native
+TCP/core/action/History tests, and ten SDK/probe tests, including two official
+stdio-to-production-native-core fixture checks. Framing limits, 512-entry batches
+and allocation-disabled recording/publication pass. Full regressions, baseline
+differential and independent final verification remain pending. Exact maximal-width 512-entry serializers use 33,459 request bytes with
+a 128-character credential and at most 64,641 reply bytes including LF.
 
-The new probe command `set_cells` takes no positional payload arguments. Its
-bounded ASCII stdin contains `TRACK DOCUMENT_ID COUNT` followed by ordered
-`CHANNEL PATTERN ROW BEFORE MASK PATCH` records, without a trailing newline.
-Use canonical decimal and fixed lowercase hex, with 1–512 unique addresses.
-The credential stays in the existing environment/private configuration route:
-
-```sh
-printf '%s' "$BATCH_BODY" | python tools/agent_bridge_probe.py set_cells
-```
-
-This path sends once, validates the whole result and never falls back to repeated
-single-cell writes. Only batch requests/replies receive caps of 65,536/131,072
-bytes including framing; old operation caps and deadlines remain unchanged.
-Malformed, lost or mismatching results are UNKNOWN, never an automatic retry.
-The MCP tool registration is the next commit slice; current Windows builds still
-need an explicitly authorized upgrade before this operation can be used live.
-
-## Current evidence
-
-- Initial public TCP RED was `unknown_command`; the current eleven public native
-  tests pass, exercising production parser/core/action/storage/History with a
-  modeled Document, not actual MFC UI locking or compatibility callbacks.
-- Six focused storage tests pass, exercising the production helper and actual
-  `stChanNote` equality through a raw-table fixture. `CPatternData.h` compiles
-  with a CString stand-in; no actual MFC document or callbacks run.
-- Coverage includes each preparation allocation failure, full hidden-row
-  preservation, changed topology/reentrant row rejection, allocation-disabled
-  publication/Undo/Redo, legacy-edit and overlapping-batch interleaving,
-  duplicates, address bounds and the 512-cell limit.
-
-Native tests cover last-entry rejection, duplicates, permission even for no-op,
-allocation failures, all-no-op redo preservation, history capacity/interleaving,
-post-recording UNKNOWN, framing and dedicated request/reply caps. Recording,
-publication and readback pass with all fixture allocations disabled. Maximal-width
-512-entry messages use 33,459 request bytes and at most 64,641 reply bytes.
-MCP registration and complete regression verification follow in separate slices. No open song, installed executable, credentials or bridge settings
-were changed. Windows compilation and live batch acceptance need later proof.
+Portable fixtures compile actual production helpers, parser, bridge, batch action
+and History, but use a modeled Document/compatibility adapter. They do **not**
+prove actual MFC UI locking, callbacks, title updates or Windows runtime behavior.
+No open song, installed executable, credentials or bridge settings are changed by
+these implementation checks.

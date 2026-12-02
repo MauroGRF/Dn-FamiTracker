@@ -52,7 +52,7 @@ class InsertionMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_and_five_required_strict_fields(self):
         async with self.session(None,None) as client:
             tools={t.name:t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
-            self.assertEqual(len(tools),17)
+            self.assertEqual(len(tools),18)
             tool=tools['dnft_insert_frame']
             self.assertEqual(tool['annotations'],dict(title=None,readOnlyHint=False,destructiveHint=True,idempotentHint=False,openWorldHint=False))
             schema=tool['inputSchema']
@@ -190,7 +190,7 @@ class InsertionMCPTests(unittest.IsolatedAsyncioTestCase):
             p=await asyncio.create_subprocess_exec(sys.executable,str(ROOT/'tools/agent_bridge_probe.py'),
                 'insert_frame',*values[:-1],'FF',env=env,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
             out,err=await asyncio.wait_for(p.communicate(),10)
-            choices='ping,status,context,order,notes,instruments,macro,dpcm,patch,wave,modulation,edit_context,set_pitch,set_cell,frame_matrix,set_frame_pattern,insert_frame'
+            choices='ping,status,context,order,notes,instruments,macro,dpcm,patch,wave,modulation,edit_context,set_pitch,set_cell,frame_matrix,set_frame_pattern,insert_frame,set_cells'
             usage=('usage: agent_bridge_probe.py [-h] [--port PORT]\n'
                 f'                             [{{{choices}}}]\n'
                 '                             [parameters ...]\n'
