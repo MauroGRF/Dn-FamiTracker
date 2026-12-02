@@ -3,8 +3,9 @@
 `frame_matrix` captures a read-only, row-aligned page across selected channels in
 one native document/UI lock. A 64-row, five-channel frame fits in **one capture**.
 A native candidate for commit `837deb9a` has been compiled and downloaded; see
-[Candidate build](#candidate-build). **Live acceptance is still pending** and the
-active executable has not been changed; prepared shortcuts target the new candidate. An old executable returns
+[Candidate build](#candidate-build). **Read-only live acceptance has passed**
+through a fresh official SDK client; see [Live acceptance](#live-acceptance).
+Prepared shortcuts target the new candidate. An old executable returns
 `unknown_command`: request an updated tracker, never silently fall back to
 per-channel reads.
 
@@ -273,8 +274,8 @@ Local run metadata, artifact metadata and hashes are preserved in
 `artifacts/mcp-frame-matrix/837deb9a/verification.json` and adjacent files.
 The prior candidate and open application remain untouched. This proves
 compilation and artifact integrity, **not live matrix correctness**. Read-only
-acceptance on a disposable copy is now authorized but awaits safe candidate
-opening as described below.
+acceptance on the user-opened owned module passed as recorded below; no claim
+is made that the supplied file was a disposable copy.
 
 ## Desktop access and first live check
 
@@ -319,3 +320,38 @@ The **Editing enabled** entry is available for later explicit editing sessions;
 all holders of this bridge's credentials can write while that instance is enabled.
 Do not use it for the initial read-only matrix acceptance. No native source changed
 for these entries, so no additional application compilation or CI is required.
+
+## Live acceptance
+
+A fresh official SDK client discovered all 15 tools and successfully queried the
+user-opened **Sandy Dunes** module in the running tracker with
+`write_enabled: false`:
+
+| View | Inclusive rows | Cells |
+|---|---|---|
+| Whole frame 0 | 0–63 | 320 |
+| Beginning to endpoint | 0–15 | 80 |
+| Start to end | 48–63 | 80 |
+| Bounded range | 16–31 | 80 |
+
+Each range matched the corresponding complete-frame rows. A separate raw view
+returned all 320 exact cells, with no duplicate matrix payload; the first cell
+matched `edit_context`. The matrix retained the first pulse channel's hidden
+`400` effect and used the native chip-specific legend. Status and the complete
+reference-cell context were identical before and after; `modified` was already
+`true` at the successful run's baseline and stayed `true`. No writes, saves,
+modified-flag resets or application restarts were performed.
+
+An earlier attempt stopped **before any matrix query** because its assumption
+that the document started unmodified no longer held. The corrected helper kept
+all before/after equality checks and preserved the actual starting state; it did
+not clear the flag or discard changes. The cause of the earlier flag transition
+was not established.
+
+The existing long-lived MCP connection still lacks the new tool in its inventory;
+refresh/reconnect that server before expecting `dnft_frame_matrix` in that client.
+The successful transient client reused the existing private configuration through
+the normal server interface, without displaying credentials or changing config.
+This live check did not establish whole-module byte equality, allocation/lock
+latency, large-page behavior on a 28-channel real module, or edit/undo regressions.
+Those must not be inferred from this read-only result.
