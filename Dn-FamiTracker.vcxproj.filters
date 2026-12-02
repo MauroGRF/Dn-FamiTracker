@@ -1022,6 +1022,9 @@
     <ClInclude Include="Source\PatternData.h">
       <Filter>Header Files\Document Data Type Headers</Filter>
     </ClInclude>
+    <ClInclude Include="Source\PatternBatchStorage.h">
+      <Filter>Header Files\Document Data Type Headers</Filter>
+    </ClInclude>
     <ClInclude Include="Source\Sequence.h">
       <Filter>Header Files\Document Data Type Headers</Filter>
     </ClInclude>

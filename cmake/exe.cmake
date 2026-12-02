@@ -406,6 +406,7 @@ add_executable(${exe}
         Source/PatternComponent.h
         Source/PatternData.cpp
         Source/PatternData.h
+        Source/PatternBatchStorage.h
         Source/PatternEditor.cpp
         Source/PatternEditor.h
         Source/PatternEditorTypes.cpp

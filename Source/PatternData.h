@@ -22,6 +22,7 @@
 
 
 #include "PatternNote.h"		// // //
+#include "PatternBatchStorage.h"
 
 // // // Highlight settings
 struct stHighlight {
@@ -61,6 +62,17 @@ public:
 
 	stChanNote *GetPatternData(unsigned int Channel, unsigned int Pattern, unsigned int Row);
 	bool ReadPatternNote(unsigned int Channel, unsigned int Pattern, unsigned int Row, stChanNote *Note) const;
+
+	using CellBatchStorage = PatternBatchStorage<stChanNote, MAX_PATTERN_LENGTH>;
+	CellBatchStorage PrepareCellBatchStorage(const std::vector<CellBatchStorage::Cell> &cells) const {
+		return CellBatchStorage::Prepare(m_pPatternData, cells);
+	}
+	bool MatchesCellBatchStorage(const CellBatchStorage &batch) const {
+		return batch.Matches(m_pPatternData);
+	}
+	bool ExchangeCellBatchStorage(CellBatchStorage &batch) noexcept {
+		return batch.Exchange(m_pPatternData);
+	}
 
 	CString GetTitle() const;
 	unsigned int GetPatternLength() const;
@@ -115,6 +127,7 @@ private:
 	// List of the patterns assigned to frames
 	unsigned char m_iFrameList[MAX_FRAMES][MAX_CHANNELS];		
 
-	// All accesses to m_pPatternData must go through GetPatternData()
+	// Ordinary accesses use GetPatternData(); detached cell batches exchange
+	// complete arrays through the bounded transaction above, under the doc lock.
 	stChanNote *m_pPatternData[MAX_CHANNELS][MAX_PATTERN];
 };

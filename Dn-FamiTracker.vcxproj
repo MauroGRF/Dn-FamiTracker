@@ -942,6 +942,7 @@
     <ClInclude Include="Source\MIDI.h" />
     <ClInclude Include="Source\DSample.h" />
     <ClInclude Include="Source\PatternData.h" />
+    <ClInclude Include="Source\PatternBatchStorage.h" />
     <ClInclude Include="Source\Sequence.h" />
     <ClInclude Include="Source\Instrument.h" />
     <ClInclude Include="Source\Clipboard.h" />
