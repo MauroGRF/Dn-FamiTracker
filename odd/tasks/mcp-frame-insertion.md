@@ -28,7 +28,7 @@ S7. New user request verbatim: "construye algo en ese nuevo frame, en base a lo 
 - T8 | S6 fresh official SDK17-tool readonly baseline, one guarded Triangle/frame03 reference05→02, manual nativeundo/redo/undo and exact observable restoration | parent inline | done | one referencewrite05→02 andmanualnativeUndo/Redo/finalUndo verified against1920visiblecells andmetadata; finalexactbaseline modifiedfalse6frames; originalbusyFAILpreserved; liveevidencecommit24bb31c9.
 - T9 | S2,S3,S6 one guarded append after oldlastframe05, verify priororder/cells plus newemptyrow patterns, manualnativeundo/redo/undo | parent after T8 restoration | blocked | appendandT10compositionverified; waitinghuman cooperation/disposition for nativeinsertionUndoRedo preservingnewmusic (50subsequentnativeactions, notoneUndo). No automatic rollback or furtherwrites; initialcomparatorFAILpreserved.
 
-- T10 | S3,S7 compose newframe06 variation using existing motif/timbres and verify all earlierframes unchanged | parent guardedSDK calls | done | job37exit0:50/50guardedwrites confirmed,32lead+8bass+8halts and2references; frame06patterns[5,3,6,3,5],7frames;6oldframes/1920cells exactlyunchanged; noSave/retry/playback; completioncommitpending.
+- T10 | S3,S7 compose newframe06 variation using existing motif/timbres and verify all earlierframes unchanged | parent guardedSDK calls | done | job37exit0:50/50guardedwrites confirmed,32lead+8bass+8halts and2references; frame06patterns[5,3,6,3,5],7frames;6oldframes/1920cells exactlyunchanged; noSave/retry/playback; completioncommit3d68c156.
 
 ## Log
 L1. Current request verbatim: "ok, sigamos lo que indicas pero prosigue con lo pendiente".
