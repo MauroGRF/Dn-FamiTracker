@@ -39,8 +39,9 @@ non-idempotent hints. Discovery becomes17; the previous16 schemas/results remain
 unchanged. The compiled candidate is available at
 `artifacts/mcp-frame-insertion/35eac703/app/Dn-FamiTracker.exe`; it has not been
 launched. The shared project launcher now targets this candidate, preserving
-read-only/editing separation. Installed shortcut files have not been verified:
-their previous directory is missing, so their current location is required.
+read-only/editing separation. Both installed entries in
+`/home/mauro/Escritorio/Instaladores/` were validated against the repository
+templates and invoke that helper; only the editing entry passes `--allow-write`.
 
 The SDK/probe require the exact success fields below, including matching identity,
 anchor/inserted index/counts, changed:true and a bounded complete vector. Each
