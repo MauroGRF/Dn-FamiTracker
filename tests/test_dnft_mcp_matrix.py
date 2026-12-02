@@ -106,7 +106,7 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
             await self.error(client, dict(track=0, frame=0), UPDATED)
             self.assertEqual(requests, ['frame_matrix 0 0 0 256 0000000\n'])
             tools = {t.name: t for t in (await client.list_tools()).tools}
-            self.assertEqual(len(tools), 16)
+            self.assertEqual(len(tools), 17)
             schema = tools['dnft_frame_matrix'].input_schema
             self.assertEqual(set(schema['required']), {'track', 'frame'})
             self.assertEqual(set(schema['properties']), {'track', 'frame', 'row_start', 'row_end', 'channels', 'format'})
@@ -403,7 +403,7 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
             result = subprocess.run([sys.executable,probe,'frame_matrix',*parameters],env=env,capture_output=True,text=True,timeout=5)
             self.assertEqual((result.returncode,result.stdout),(2,''))
             expected_usage = ('usage: agent_bridge_probe.py [-h] [--port PORT]\n'
-                '                             [{ping,status,context,order,notes,instruments,macro,dpcm,patch,wave,modulation,edit_context,set_pitch,set_cell,frame_matrix,set_frame_pattern}]\n'
+                '                             [{ping,status,context,order,notes,instruments,macro,dpcm,patch,wave,modulation,edit_context,set_pitch,set_cell,frame_matrix,set_frame_pattern,insert_frame}]\n'
                 '                             [parameters ...]\n')
             self.assertEqual(result.stderr,expected_usage+'agent_bridge_probe.py: error: invalid frame matrix arguments; see --help for strict positional parameters\n')
             self.assertEqual(self.native(port,'status'),before)

@@ -12,6 +12,7 @@ import dnft_mcp_pitch as pitch
 import dnft_mcp_cell as cell
 import dnft_mcp_matrix as matrix
 import dnft_mcp_frame as frame
+import dnft_mcp_insertion as insertion
 
 
 def main():
@@ -36,9 +37,17 @@ def main():
         'DOCUMENT_ID[32 lowercase hex] EXPECTED_PATTERN[0-255] PATTERN[0-255]: '
         'assign one reference only, no note copying/allocation/deletion. Requires '
         'startup editing opt-in, exact identity/reference even for no-op, and updated tracker. '
-        'One native undo action; no automatic retry after uncertain results.')
-    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern'), default="status",
-                        help="read-only query (default: status), or opt-in writing set_pitch/set_cell/set_frame_pattern")
+        'One native undo action; no automatic retry after uncertain results. '
+        'Writing insert_frame TRACK[0-63] AFTER_FRAME[0-255] DOCUMENT_ID[32 lowercase hex] '
+        'EXPECTED_FRAME_COUNT[1-256] EXPECTED_PATTERNS[2-56 lowercase hex, two per active channel]: '
+        'insert after an existing anchor, guard count/full anchor vector. Reject all if any '
+        'channel lacks an unused empty pattern in current-length rows; no fallback00, note '
+        'copying/clearing/allocation. Genuinely free00 allowed; hidden rows untouched. '
+        'Count256 rejects frame_limit; no candidate rejects no_free_pattern. Saved-slot '
+        'native undo/redo shifts/restores prior bookmarks. Same startup permission and '
+        '256 request/2048 reply caps; no implicit queries/retries/batches/clones.')
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern', 'insert_frame'), default="status",
+                        help="read-only query (default: status), or opt-in writing set_pitch/set_cell/set_frame_pattern/insert_frame")
     parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
                         help="local port; defaults to DNFT_BRIDGE_PORT")
@@ -46,9 +55,15 @@ def main():
     is_cell = args.command == 'set_cell'
     is_matrix = args.command == 'frame_matrix'
     is_frame = args.command == 'set_frame_pattern'
-    is_write = args.command in ('set_pitch', 'set_cell', 'set_frame_pattern')
-    boundary = frame if is_frame else cell if is_cell else pitch
-    if is_frame:
+    is_insertion = args.command == 'insert_frame'
+    is_write = args.command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame')
+    boundary = insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
+    if is_insertion:
+        try:
+            pitch_parameters = insertion.positional(args.command, args.parameters)
+        except ValueError:
+            parser.error('invalid frame insertion arguments; see --help for strict positional parameters')
+    elif is_frame:
         try:
             pitch_parameters = frame.positional(args.command, args.parameters)
         except ValueError:
@@ -106,10 +121,10 @@ def main():
         if not response.endswith(b"\n") or response.count(b"\n") != 1:
             raise ValueError("incomplete or malformed bridge reply")
         raw = response.decode('ascii')
-        if is_frame and '\r' in raw:
+        if (is_frame or is_insertion) and '\r' in raw:
             raise ValueError('invalid frame pattern reply framing')
         result = (matrix.decode_reply(raw) if is_matrix else
-                  pitch.decode_reply(raw) if is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
+                  pitch.decode_reply(raw) if is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
         if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             raise ValueError("invalid bridge reply")
         if is_matrix:
@@ -121,7 +136,7 @@ def main():
                     raise ValueError('invalid bridge error')
                 if result['error'] == 'unknown_command':
                     print(matrix.UPDATED, file=sys.stderr)
-        if (is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
+        if (is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
             boundary.clean_reply(args.command, pitch_parameters, result)
         if is_write and result['ok'] is False:
             # Keep well-formed native errors on stdout; diagnostics stay fixed/safe.

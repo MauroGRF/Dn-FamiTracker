@@ -23,6 +23,29 @@ the two conditions. An unused slot with visible orphaned notes is not eligible.
 Hidden rows beyond the current pattern length remain untouched, not guaranteed
 empty. Nothing clones, clears, normalizes, erases or allocates note storage.
 
+## MCP tool
+
+`dnft_insert_frame` takes five required arguments, without coercion or extra keys:
+
+```json
+{"track":0,"frame":0,"document_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expected_frame_count":6,"expected_patterns":[0,0,0,0,0]}
+```
+
+This dummy identity is not a request for the user's open song. `frame` is the
+existing anchor, not the new row index. The vector is a strict integer array;
+wire encoding is handled internally. The new tool advertises write/destructive/
+non-idempotent hints. Discovery becomes17; the previous16 schemas/results remain
+unchanged. Native compilation is still required before real application use.
+
+The SDK/probe require the exact success fields below, including matching identity,
+anchor/inserted index/counts, changed:true and a bounded complete vector. Each
+selected pattern must differ from its own anchor reference (fresh slots cannot
+already be referenced there). This does not independently prove emptiness or
+module-wide nonuse; native preparation establishes those. A separate matrix read
+verifies the resulting reference vector. Lost/invalid postapply replies remain
+`Frame insertion outcome unknown. Re-read the frame order and inspect native
+history; do not retry automatically.` No automatic resend, read or fallback.
+
 ## Native command
 
 ```text

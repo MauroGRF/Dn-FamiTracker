@@ -26,6 +26,7 @@ import dnft_mcp_pitch as pitch
 import dnft_mcp_cell as cell
 import dnft_mcp_matrix as matrix
 import dnft_mcp_frame as frame
+import dnft_mcp_insertion as insertion
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -56,6 +57,11 @@ class ReadOnlyMCPServer(MCPServer):
                 pitch.arguments(pitch.TOOL_OPERATIONS[name], arguments)
             except ValueError:
                 raise ToolError(pitch.INVALID) from None
+        if name == 'dnft_insert_frame':
+            try:
+                insertion.arguments('insert_frame', arguments)
+            except ValueError:
+                raise ToolError(insertion.INVALID) from None
         if name == 'dnft_set_frame_pattern':
             try:
                 frame.arguments('set_frame_pattern', arguments)
@@ -86,12 +92,19 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     is_cell = command == 'set_cell'
     is_matrix = command == 'frame_matrix'
     is_frame = command == 'set_frame_pattern'
-    is_write = command in ('set_pitch', 'set_cell', 'set_frame_pattern')
-    boundary = frame if is_frame else cell if is_cell else pitch
+    is_insertion = command == 'insert_frame'
+    is_write = command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame')
+    boundary = insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
     unavailable = boundary.UNKNOWN if is_write else UNAVAILABLE
-    not_sent = ('Frame pattern assignment not sent. ' if is_frame else
+    not_sent = ('Frame insertion not sent. ' if is_insertion else
+                'Frame pattern assignment not sent. ' if is_frame else
                 'Cell edit not sent. ' if is_cell else 'Pitch edit not sent. ') if is_write else ''
-    if is_frame:
+    if is_insertion:
+        try:
+            positional = [str(value) for value in insertion.arguments(command, parameters)]
+        except ValueError:
+            raise ToolError(insertion.INVALID) from None
+    elif is_frame:
         try:
             positional = [str(value) for value in frame.arguments(command, parameters)]
         except ValueError:
@@ -150,6 +163,11 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
             if code == 'unknown_command':
                 raise ToolError(matrix.UPDATED)
         raise ToolError(ERRORS.get(code, UNAVAILABLE) if isinstance(code, str) else UNAVAILABLE)
+    if is_insertion:
+        try:
+            return insertion.clean_reply(command, parameters, data)
+        except (ValueError, TypeError, RecursionError):
+            raise ToolError(unavailable) from None
     if is_frame:
         try:
             return frame.clean_reply(command, parameters, data)
@@ -198,6 +216,32 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     if data["selected_track"] >= data["track_count"] or data["channel_count"] < 1:
         raise ToolError(UNAVAILABLE)
     return clean
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True,
+                                       idempotent_hint=False, open_world_hint=False))
+def dnft_insert_frame(track: Annotated[int, Field(ge=0, le=63)],
+                      frame: Annotated[int, Field(ge=0, le=255)],
+                      document_id: Annotated[str, Field(pattern=r'^[0-9a-f]{32}$')],
+                      expected_frame_count: Annotated[int, Field(ge=1, le=256)],
+                      expected_patterns: Annotated[list[Annotated[int, Field(ge=0, le=255)]],
+                                                   Field(min_length=1, max_length=28)]) -> dict[str, object]:
+    """Insert AFTER an existing anchor with one fresh empty pattern per active channel.
+
+    Read document_id, frame_count and ALL anchor channel patterns from a separate
+    matrix snapshot (one row suffices). Startup write permission and exact
+    identity/count/full-vector guards are mandatory. Lowest unused+empty slot in
+    current pattern length per channel; reject ALL if any is missing, never
+    fallback00. A genuinely free/empty00 is legal; hidden rows stay untouched.
+    Capacity256 rejects. No copying, erasing or allocating note storage.
+    Native undo restores prior order/bookmarks; redo uses saved slots, independent
+    of selection, never merges. Other available columns follow native zero-row
+    initialization. No implicit reads, batch, clone, retry or legacy fallback.
+    Unknown outcome: re-read order/inspect native history, never retry automatically.
+    Requires a future updated tracker build; application compilation is deferred.
+    """
+    return query_bridge('insert_frame', track=track, frame=frame, document_id=document_id,
+                        expected_frame_count=expected_frame_count, expected_patterns=expected_patterns)
 
 
 @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True,

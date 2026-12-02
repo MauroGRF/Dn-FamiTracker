@@ -70,7 +70,7 @@ class InspectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_preserves_original_inspection_schemas(self):
         async with self.session(None, None) as client:
             tools = {t.name: t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
-            self.assertEqual(set(tools), set(TOOLS) | {'dnft_ping', 'dnft_status', 'dnft_edit_context', 'dnft_set_pitch', 'dnft_set_cell', 'dnft_frame_matrix', 'dnft_set_frame_pattern'})
+            self.assertEqual(set(tools), set(TOOLS) | {'dnft_ping', 'dnft_status', 'dnft_edit_context', 'dnft_set_pitch', 'dnft_set_cell', 'dnft_frame_matrix', 'dnft_set_frame_pattern', 'dnft_insert_frame'})
             for name, (_, args) in TOOLS.items():
                 schema = tools[name]['inputSchema']
                 self.assertEqual(set(schema['properties']), set(args))
