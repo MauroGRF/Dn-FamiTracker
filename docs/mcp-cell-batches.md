@@ -2,8 +2,8 @@
 
 **Windows CI passed; live acceptance remains pending.** Candidate `7e04ce0c`
 built successfully in all nine jobs of run `46978808525`. The x64 Release bundle
-is downloaded and its hashes/archive/PE checks pass; independent artifact
-verification is finishing. The installed launcher still targets `35eac703`, which
+is downloaded; parent and independent local artifact checks pass for its
+hashes, archive contents, saved provenance and PE architecture. The installed launcher still targets `35eac703`, which
 does not implement this operation. No application was opened or shortcut changed.
 Do not send a live batch to the open song or assume reconnecting upgrades it.
 
@@ -134,7 +134,12 @@ these implementation checks.
 - Executable SHA256:
   `a0c133d2f65a94a27a6991fcdfc2e0379aa9c16717eca5e4e8d3bb7b4e1e7fe3`.
 - Saved provenance and archive checks: `verification.json`, `ci-run.json`,
-  `artifact-metadata.json` and `archive-listing.txt` beside the bundle.
+  `artifact-metadata.json`, `archive-listing.txt` and
+  `independent-verification.json` beside the bundle.
+- Independent artifact probe: exit 0, empty stderr, no actionable finding.
+  Remote artifact uniqueness was checked by the parent's download helper;
+  the independent probe verified local bytes and selected saved metadata,
+  without replaying remote enumeration or regenerating the 7z listing.
 
 This establishes actual Windows/MFC compilation, not execution of live batch
 writes, UI locking, notifications or native Undo/Redo. The original executable,
