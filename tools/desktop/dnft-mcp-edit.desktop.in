@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dn-FamiTracker MCP (Editing enabled)
+Comment=Open the verified tracker with MCP editing explicitly enabled.
+Exec="@PYTHON@" "@PROJECT_ROOT@/tools/open_tracker_readonly.py" --allow-write
+Path=@PROJECT_ROOT@
+Terminal=false
+Icon=audio-x-generic
+Categories=AudioVideo;Audio;
+StartupNotify=false

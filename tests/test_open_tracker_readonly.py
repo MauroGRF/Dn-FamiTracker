@@ -1,10 +1,12 @@
 """Public launcher checks: fake credentials and intercepted exec, never Wine."""
+import configparser
 import contextlib
 import copy
 import io
 import os
 from pathlib import Path
 import runpy
+import shlex
 import sys
 import unittest
 from unittest import mock
@@ -57,7 +59,7 @@ class OpenTrackerTests(unittest.TestCase):
             expected['DNFT_BRIDGE_ALLOW_WRITE'] = '1'
         execute.assert_called_once_with(
             'wine', ['wine', str(TOOLS.parent /
-                               'artifacts/mcp-complete-cells/01d9e053/app/Dn-FamiTracker.exe')],
+                               'artifacts/mcp-frame-matrix/837deb9a/app/Dn-FamiTracker.exe')],
             expected)
 
     def test_default_preserves_desktop_and_removes_inherited_bridge_settings(self):
@@ -83,11 +85,38 @@ class OpenTrackerTests(unittest.TestCase):
         code, stdout, stderr, load, execute, _, _ = self.run_launcher(['--help'])
         self.assertEqual(code, 0)
         self.assertEqual(stderr, '')
+        self.assertIn('frame-matrix candidate 837deb9a', stdout)
         self.assertIn('--allow-write', stdout)
         self.assertIn('read-only by default', stdout)
         self.assertIn('child native environment only', stdout)
         load.assert_not_called()
         execute.assert_not_called()
+
+    def test_desktop_entries_have_separate_explicit_permissions(self):
+        root = '/desktop/project with spaces/Dn-FamiTracker'
+        python = '/usr/bin/python3'
+        for name, args, label in (
+                ('dnft-mcp-readonly.desktop.in', [], 'Read-only'),
+                ('dnft-mcp-edit.desktop.in', ['--allow-write'], 'Editing enabled')):
+            with self.subTest(entry=name):
+                template = (TOOLS / 'desktop' / name).read_text()
+                rendered = template.replace('@PROJECT_ROOT@', root).replace('@PYTHON@', python)
+                self.assertNotIn('@PROJECT_ROOT@', rendered)
+                self.assertNotIn('@PYTHON@', rendered)
+                entry = configparser.ConfigParser(interpolation=None)
+                entry.read_string(rendered)
+                self.assertEqual(entry.sections(), ['Desktop Entry'])
+                desktop = entry['Desktop Entry']
+                self.assertEqual(desktop['Type'], 'Application')
+                self.assertIn(label, desktop['Name'])
+                self.assertEqual(desktop['Path'], root)
+                self.assertFalse(desktop.getboolean('Terminal'))
+                self.assertEqual(shlex.split(desktop['Exec']),
+                                 [python, root + '/tools/open_tracker_readonly.py', *args])
+                self.assertNotIn('DNFT_BRIDGE_', rendered)
+                # Follow the public entry argv through the intercepted launcher:
+                # assert exact exit/stdout/stderr, config reuse and child environment.
+                self.assert_launch(args, allow_write=bool(args))
 
     def test_invalid_argument_rejected_before_effects(self):
         code, stdout, stderr, load, execute, _, _ = self.run_launcher(['--unknown'])

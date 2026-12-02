@@ -4,7 +4,7 @@
 one native document/UI lock. A 64-row, five-channel frame fits in **one capture**.
 A native candidate for commit `837deb9a` has been compiled and downloaded; see
 [Candidate build](#candidate-build). **Live acceptance is still pending** and the
-launcher/active executable have not been changed. An old executable returns
+active executable has not been changed; prepared shortcuts target the new candidate. An old executable returns
 `unknown_command`: request an updated tracker, never silently fall back to
 per-channel reads.
 
@@ -271,7 +271,51 @@ e445c1b3d39ef70f7719ce63ea6b55a345febb026bb322cb69a3d958df500d05
 
 Local run metadata, artifact metadata and hashes are preserved in
 `artifacts/mcp-frame-matrix/837deb9a/verification.json` and adjacent files.
-The prior candidate, launcher and open application remain untouched. This proves
-compilation and artifact integrity, **not live matrix correctness**. Opening or
-activating this candidate and testing a disposable module require a separate
-authorized step; the launcher still targets the previous complete-cell candidate.
+The prior candidate and open application remain untouched. This proves
+compilation and artifact integrity, **not live matrix correctness**. Read-only
+acceptance on a disposable copy is now authorized but awaits safe candidate
+opening as described below.
+
+## Desktop access and first live check
+
+`tools/open_tracker_readonly.py` now targets candidate `837deb9a`. The existing
+startup-only permission rules are unchanged: default is read-only, and only the
+exact `--allow-write` option enables writes in the tracker child. Inherited bridge
+settings are removed before the private project configuration is reused; desktop,
+Wine and audio environment settings remain unchanged. No token appears in an
+entry's command line and no write permission is persisted in configuration.
+
+Two entries are prepared under `/home/mauro/Escritorio/instaladores`:
+
+| Entry | Permission |
+|---|---|
+| `dnft-mcp-readonly.desktop` — **Dn-FamiTracker MCP (Read-only)** | Read-only; use this for acceptance |
+| `dnft-mcp-edit.desktop` — **Dn-FamiTracker MCP (Editing enabled)** | Explicit native write opt-in |
+
+They invoke the existing Python launcher directly, without a shell command or
+new global configuration. Versioned sources are under `tools/desktop/*.desktop.in`;
+installation replaces `@PYTHON@` and `@PROJECT_ROOT@` with absolute paths. Entries
+are tied to this checkout location and must be regenerated if it moves. Linux may
+require marking an entry as trusted/allowing launch before the first double-click;
+that desktop interaction is not proof that the tracker has launched. Both installed
+files passed `desktop-file-validate` and have mode `0755`. Setting the per-file
+`metadata::trusted` attribute from this harness returned `not supported`; no global
+settings or alternate desktop context were used to bypass it. If the desktop asks
+for **Allow Launching**, that first-use action must be completed from the user's
+session. Actual double-click behavior remains unverified until then.
+
+1. Save or otherwise preserve any work in the old instance, then close it normally.
+   Do not force-close it or launch over unsaved work.
+2. Open **Read-only** from the requested folder and open a disposable copy of a
+   module. Keep the original module untouched. No terminal command is required.
+3. Confirm bridge status and `write_enabled: false`, then inspect full frame,
+   beginning-to-row, row-to-end and bounded-range examples. Compare exact raw
+   bytes and metadata and check the document modified state before/after.
+4. Keep acceptance pending until actual new-executable replies are observed. If
+   the MCP client has cached an old tool list, reload its connection separately;
+   these entries open the tracker, not the client or an extra agent session.
+
+The **Editing enabled** entry is available for later explicit editing sessions;
+all holders of this bridge's credentials can write while that instance is enabled.
+Do not use it for the initial read-only matrix acceptance. No native source changed
+for these entries, so no additional application compilation or CI is required.

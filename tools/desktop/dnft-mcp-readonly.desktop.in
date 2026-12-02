@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Dn-FamiTracker MCP (Read-only)
+Comment=Open the verified tracker with MCP reads only.
+Exec="@PYTHON@" "@PROJECT_ROOT@/tools/open_tracker_readonly.py"
+Path=@PROJECT_ROOT@
+Terminal=false
+Icon=audio-x-generic
+Categories=AudioVideo;Audio;
+StartupNotify=false
