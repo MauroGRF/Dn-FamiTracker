@@ -13,6 +13,7 @@ import dnft_mcp_cell as cell
 import dnft_mcp_matrix as matrix
 import dnft_mcp_frame as frame
 import dnft_mcp_insertion as insertion
+import dnft_mcp_batch as batch
 
 
 def main():
@@ -45,20 +46,33 @@ def main():
         'copying/clearing/allocation. Genuinely free00 allowed; hidden rows untouched. '
         'Count256 rejects frame_limit; no candidate rejects no_free_pattern. Saved-slot '
         'native undo/redo shifts/restores prior bookmarks. Same startup permission and '
-        '256 request/2048 reply caps; no implicit queries/retries/batches/clones.')
-    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern', 'insert_frame'), default="status",
+        '256 request/2048 reply caps; no implicit queries/retries/batches/clones. '
+        'Writing set_cells takes NO positional arguments: bounded ASCII stdin contains '
+        'TRACK DOCUMENT_ID COUNT (CHANNEL PATTERN ROW BEFORE MASK PATCH)*COUNT, '
+        '1..512 unique cells. No terminal newline. One transaction/Undo, no retry; '
+        'batch-only request 65536/reply 131072 bytes including credential and LF.')
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern', 'insert_frame', 'set_cells'), default="status",
                         help="read-only query (default: status), or opt-in writing set_pitch/set_cell/set_frame_pattern/insert_frame")
     parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
                         help="local port; defaults to DNFT_BRIDGE_PORT")
     args = parser.parse_args()
+    is_batch = args.command == 'set_cells'
     is_cell = args.command == 'set_cell'
     is_matrix = args.command == 'frame_matrix'
     is_frame = args.command == 'set_frame_pattern'
     is_insertion = args.command == 'insert_frame'
-    is_write = args.command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame')
-    boundary = insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
-    if is_insertion:
+    is_write = args.command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame', 'set_cells')
+    boundary = batch if is_batch else insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
+    if is_batch:
+        try:
+            if args.parameters:
+                raise ValueError('extra arguments')
+            body = sys.stdin.buffer.read(batch.BODY_LIMIT + 1).decode('ascii')
+            pitch_parameters = batch.positional(args.command, body)
+        except (ValueError, UnicodeError):
+            parser.error('invalid cell batch stdin; see --help for strict bounded input')
+    elif is_insertion:
         try:
             pitch_parameters = insertion.positional(args.command, args.parameters)
         except ValueError:
@@ -93,7 +107,7 @@ def main():
             parser.error('invalid inspection arguments; see --help for bounded decimal indices')
     elif args.parameters:
         parser.error('ping/status accept no positional parameters')
-    command = ' '.join([args.command, *args.parameters])
+    command = args.command + ' ' + body if is_batch else ' '.join([args.command, *args.parameters])
     try:
         port = args.port if args.port is not None else int(os.environ.get("DNFT_BRIDGE_PORT", ""))
     except ValueError:
@@ -103,14 +117,16 @@ def main():
     token = os.environ.get("DNFT_BRIDGE_TOKEN", "")
     if not re.fullmatch(r"[0-9a-f]{32,128}", token):
         parser.error("DNFT_BRIDGE_TOKEN must contain 32-128 lowercase hexadecimal characters")
+    if is_batch and len(f'{token}\t{command}\n') > batch.REQUEST_LIMIT:
+        parser.error('invalid cell batch stdin; see --help for strict bounded input')
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=3) as connection:
             request = f"{token}\t{command}\n".encode("ascii")
-            if len(request) > 256:
+            if len(request) > (batch.REQUEST_LIMIT if is_batch else 256):
                 raise ValueError('bridge request exceeds 256 bytes')
             connection.sendall(request)
             response = b""
-            limit = matrix.LIMIT if is_matrix else 2048
+            limit = batch.LIMIT if is_batch else matrix.LIMIT if is_matrix else 2048
             while True:
                 chunk = connection.recv(limit + 1 - len(response))
                 if not chunk:
@@ -121,10 +137,10 @@ def main():
         if not response.endswith(b"\n") or response.count(b"\n") != 1:
             raise ValueError("incomplete or malformed bridge reply")
         raw = response.decode('ascii')
-        if (is_frame or is_insertion) and '\r' in raw:
+        if (is_batch or is_frame or is_insertion) and '\r' in raw:
             raise ValueError('invalid frame pattern reply framing')
         result = (matrix.decode_reply(raw) if is_matrix else
-                  pitch.decode_reply(raw) if is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
+                  pitch.decode_reply(raw) if is_batch or is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
         if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             raise ValueError("invalid bridge reply")
         if is_matrix:
@@ -136,7 +152,7 @@ def main():
                     raise ValueError('invalid bridge error')
                 if result['error'] == 'unknown_command':
                     print(matrix.UPDATED, file=sys.stderr)
-        if (is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
+        if (is_batch or is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
             boundary.clean_reply(args.command, pitch_parameters, result)
         if is_write and result['ok'] is False:
             # Keep well-formed native errors on stdout; diagnostics stay fixed/safe.
