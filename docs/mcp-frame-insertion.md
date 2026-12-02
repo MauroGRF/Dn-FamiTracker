@@ -5,10 +5,13 @@ Windows candidate35eac703 compiled successfully in CI46914759831 (all9 jobs).
 Live acceptance is still pending; the previously opened matrix executable does
 not implement this operation. Do not exercise it on the user's original song;
 live checks require disposable state. No app or shortcut was replaced.
-A single guarded reference change has returned success on the test copy; a
-separate read-only audit matches the expected 1,920 visible-cell views. The
-initial post-read failed with `busy` and remains recorded as a failure. Native
-undo/redo and insertion are still pending; this is not full-module byte proof.
+The guarded reference change and native undo/redo/final undo passed on the test
+copy, restoring 1,920 visible-cell views and metadata. One append then produced
+frame06 with 320 canonical-empty cells while preserving the previous six frames;
+its native undo/redo remains pending. Initial `busy` and an incorrect diagnostic
+expectation that copied the old frame's effect legend remain recorded failures;
+a separate audit asserts the empty frame's legend is exactly empty. Neither
+mutation was resent. These checks are not full-module byte or hidden-data proof.
 
 ## Empty-pattern policy
 
