@@ -1,9 +1,11 @@
 # Edit a phrase with one native Undo
 
-**Portable implementation under verification.** The installed Windows candidate
-`35eac703` does not implement this operation. This source change needs a later,
-separately authorized Windows build and live acceptance test. Do not send it to
-the open song or assume that reconnecting alone upgrades the tracker.
+**Windows CI passed; live acceptance remains pending.** Candidate `7e04ce0c`
+built successfully in all nine jobs of run `46978808525`. The x64 Release bundle
+is downloaded and its hashes/archive/PE checks pass; independent artifact
+verification is finishing. The installed launcher still targets `35eac703`, which
+does not implement this operation. No application was opened or shortcut changed.
+Do not send a live batch to the open song or assume reconnecting upgrades it.
 
 ## One call, explicit before-cells
 
@@ -121,3 +123,20 @@ and History, but use a modeled Document/compatibility adapter. They do **not**
 prove actual MFC UI locking, callbacks, title updates or Windows runtime behavior.
 No open song, installed executable, credentials or bridge settings are changed by
 these implementation checks.
+
+## Compiled Windows candidate
+
+- Source: `7e04ce0cf6a8b6e87312ab2f58f516f15971a9d5`.
+- CI: [46978808525](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/46978808525),
+  all nine jobs passed: cc65 and x64/Win32 × Release/Debug/ASAN-Release/ASAN-Debug.
+- Bundle: `artifacts/mcp-cell-batches/7e04ce0c/app/`.
+- Executable: `Dn-FamiTracker.exe`, 5,416,448 bytes, x64 PE32+.
+- Executable SHA256:
+  `a0c133d2f65a94a27a6991fcdfc2e0379aa9c16717eca5e4e8d3bb7b4e1e7fe3`.
+- Saved provenance and archive checks: `verification.json`, `ci-run.json`,
+  `artifact-metadata.json` and `archive-listing.txt` beside the bundle.
+
+This establishes actual Windows/MFC compilation, not execution of live batch
+writes, UI locking, notifications or native Undo/Redo. The original executable,
+launchers, running application and song remain unchanged. No second CI, PR or
+merge was performed; subsequent tracking documentation stays local.
