@@ -21,6 +21,36 @@ frame-list entry. Any frame already using Triangle pattern 02 continues to share
 its content. Triangle pattern 05 remains available. This is an explanatory
 example, **not an edit authorized on the user's open song**.
 
+## MCP quick path
+
+The additive `dnft_set_frame_pattern` tool has six required arguments:
+
+```json
+{"track":0,"frame":3,"channel":2,"document_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","expected_pattern":5,"pattern":2}
+```
+
+This is a dummy identity, not a runnable edit on the open module. Obtain a fresh
+identity/reference from matrix metadata first and explicitly choose the address.
+Track/frame/channel and both pattern values are strict bounded integers; null,
+booleans, numeric strings/floats, missing fields and extra keys are rejected
+locally before transport. All previous 15 tools retain their schemas and results;
+discovery becomes 16. The new tool advertises write/destructive/non-idempotent
+hints: callers must not automatically retry it, despite same-value no-op support.
+
+The probe exposes the same positional operation and help. A verified precommit
+native error is reported as `Frame pattern assignment rejected: CODE; no changes
+made.` An older tracker returning `unknown_command` explicitly requests an
+updated tracker; it does not trigger a fallback. Only native compilation later
+can make that operation available in the user's currently running executable.
+
+Lost, malformed, duplicate-key, oversized, unexpected, inconsistent or uncertain
+replies return `Frame pattern assignment outcome unknown. Re-read the frame
+reference and inspect native history; do not retry automatically.` Known native
+errors keep their exact two-field envelope; diagnostics and credentials are not
+exposed. New-operation replies reject CRLF as well as truncation/extra newlines,
+without tightening legacy operation grammars. Readback is explicit: a successful
+assignment sends exactly one native request, not hidden pre/post matrix queries.
+
 ## Native command
 
 ```text

@@ -11,6 +11,7 @@ from dnft_mcp_inspection import OPERATIONS, arguments
 import dnft_mcp_pitch as pitch
 import dnft_mcp_cell as cell
 import dnft_mcp_matrix as matrix
+import dnft_mcp_frame as frame
 
 
 def main():
@@ -30,18 +31,29 @@ def main():
         'ROW_END[0-256] CHANNEL_MASK[7 lowercase hex]: inclusive rows, end 256 means '
         'last row, zero mask means all channels. No clamping, aggregation or legacy '
         'fallback; follow next_row explicitly. Only frame_matrix uses a 32768-byte '
-        'reply budget; all old commands remain 2048 bytes. Requires updated tracker.')
-    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix'), default="status",
-                        help="read-only query (default: status), or opt-in writing set_pitch/set_cell")
+        'reply budget; all old commands remain 2048 bytes. Requires updated tracker. '
+        'Writing set_frame_pattern TRACK[0-63] FRAME[0-255] CHANNEL[0-27] '
+        'DOCUMENT_ID[32 lowercase hex] EXPECTED_PATTERN[0-255] PATTERN[0-255]: '
+        'assign one reference only, no note copying/allocation/deletion. Requires '
+        'startup editing opt-in, exact identity/reference even for no-op, and updated tracker. '
+        'One native undo action; no automatic retry after uncertain results.')
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern'), default="status",
+                        help="read-only query (default: status), or opt-in writing set_pitch/set_cell/set_frame_pattern")
     parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
                         help="local port; defaults to DNFT_BRIDGE_PORT")
     args = parser.parse_args()
     is_cell = args.command == 'set_cell'
     is_matrix = args.command == 'frame_matrix'
-    is_write = args.command in ('set_pitch', 'set_cell')
-    boundary = cell if is_cell else pitch
-    if is_matrix:
+    is_frame = args.command == 'set_frame_pattern'
+    is_write = args.command in ('set_pitch', 'set_cell', 'set_frame_pattern')
+    boundary = frame if is_frame else cell if is_cell else pitch
+    if is_frame:
+        try:
+            pitch_parameters = frame.positional(args.command, args.parameters)
+        except ValueError:
+            parser.error('invalid frame pattern arguments; see --help for strict positional parameters')
+    elif is_matrix:
         try:
             matrix_parameters = matrix.positional(args.parameters)
         except ValueError:
@@ -94,8 +106,10 @@ def main():
         if not response.endswith(b"\n") or response.count(b"\n") != 1:
             raise ValueError("incomplete or malformed bridge reply")
         raw = response.decode('ascii')
+        if is_frame and '\r' in raw:
+            raise ValueError('invalid frame pattern reply framing')
         result = (matrix.decode_reply(raw) if is_matrix else
-                  pitch.decode_reply(raw) if is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
+                  pitch.decode_reply(raw) if is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
         if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             raise ValueError("invalid bridge reply")
         if is_matrix:
@@ -107,7 +121,7 @@ def main():
                     raise ValueError('invalid bridge error')
                 if result['error'] == 'unknown_command':
                     print(matrix.UPDATED, file=sys.stderr)
-        if (is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
+        if (is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
             boundary.clean_reply(args.command, pitch_parameters, result)
         if is_write and result['ok'] is False:
             # Keep well-formed native errors on stdout; diagnostics stay fixed/safe.

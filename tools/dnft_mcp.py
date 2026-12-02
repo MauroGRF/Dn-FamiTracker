@@ -25,6 +25,7 @@ from dnft_mcp_inspection import TOOL_OPERATIONS, arguments as validate_arguments
 import dnft_mcp_pitch as pitch
 import dnft_mcp_cell as cell
 import dnft_mcp_matrix as matrix
+import dnft_mcp_frame as frame
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -55,6 +56,11 @@ class ReadOnlyMCPServer(MCPServer):
                 pitch.arguments(pitch.TOOL_OPERATIONS[name], arguments)
             except ValueError:
                 raise ToolError(pitch.INVALID) from None
+        if name == 'dnft_set_frame_pattern':
+            try:
+                frame.arguments('set_frame_pattern', arguments)
+            except ValueError:
+                raise ToolError(frame.INVALID) from None
         if name == 'dnft_frame_matrix':
             try:
                 matrix.arguments(arguments)
@@ -79,11 +85,18 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     is_pitch = command in pitch.TOOL_OPERATIONS.values()
     is_cell = command == 'set_cell'
     is_matrix = command == 'frame_matrix'
-    is_write = command in ('set_pitch', 'set_cell')
-    boundary = cell if is_cell else pitch
+    is_frame = command == 'set_frame_pattern'
+    is_write = command in ('set_pitch', 'set_cell', 'set_frame_pattern')
+    boundary = frame if is_frame else cell if is_cell else pitch
     unavailable = boundary.UNKNOWN if is_write else UNAVAILABLE
-    not_sent = ('Cell edit not sent. ' if is_cell else 'Pitch edit not sent. ') if is_write else ''
-    if is_matrix:
+    not_sent = ('Frame pattern assignment not sent. ' if is_frame else
+                'Cell edit not sent. ' if is_cell else 'Pitch edit not sent. ') if is_write else ''
+    if is_frame:
+        try:
+            positional = [str(value) for value in frame.arguments(command, parameters)]
+        except ValueError:
+            raise ToolError(frame.INVALID) from None
+    elif is_matrix:
         try:
             positional = [str(value) for value in matrix.arguments(parameters)]
         except ValueError:
@@ -137,6 +150,11 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
             if code == 'unknown_command':
                 raise ToolError(matrix.UPDATED)
         raise ToolError(ERRORS.get(code, UNAVAILABLE) if isinstance(code, str) else UNAVAILABLE)
+    if is_frame:
+        try:
+            return frame.clean_reply(command, parameters, data)
+        except (ValueError, TypeError, RecursionError):
+            raise ToolError(unavailable) from None
     if is_matrix:
         try:
             return matrix.result(parameters, data)
@@ -180,6 +198,29 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     if data["selected_track"] >= data["track_count"] or data["channel_count"] < 1:
         raise ToolError(UNAVAILABLE)
     return clean
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True,
+                                       idempotent_hint=False, open_world_hint=False))
+def dnft_set_frame_pattern(track: Annotated[int, Field(ge=0, le=63)],
+                           frame: Annotated[int, Field(ge=0, le=255)],
+                           channel: Annotated[int, Field(ge=0, le=27)],
+                           document_id: Annotated[str, Field(pattern=r'^[0-9a-f]{32}$')],
+                           expected_pattern: Annotated[int, Field(ge=0, le=255)],
+                           pattern: Annotated[int, Field(ge=0, le=255)]) -> dict[str, object]:
+    """Assign one frame/channel reference; no note copying, deletion or allocation.
+
+    Use matrix metadata for document_id and expected_pattern. All pattern slots
+    0..255 are valid, including empty/unallocated ones, scoped by track+channel.
+    Requires native startup editing opt-in and matching document/reference even
+    for a no-op; no-op preserves redo and modified state. Effective changes have
+    one non-merging native undo action, independent of selection. Inspect a
+    separate matrix afterward. No retry, force, batch or implicit read. Unknown
+    outcome: re-read reference/inspect history, never automatically retry.
+    Requires a future updated tracker build; application compilation is deferred.
+    """
+    return query_bridge('set_frame_pattern', track=track, frame=frame, channel=channel,
+                        document_id=document_id, expected_pattern=expected_pattern, pattern=pattern)
 
 
 @server.tool(annotations=READ_ONLY)
