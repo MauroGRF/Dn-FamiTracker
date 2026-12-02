@@ -5,16 +5,18 @@
 #include "LocalAgentEdit.h"
 #include "LocalAgentFrameInspection.h"
 #include "LocalAgentFramePattern.h"
+#include "LocalAgentFrameInsertion.h"
 #include <algorithm>
 #include <string>
 
 namespace LocalAgentInspection {
-enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix, SetFramePattern };
+enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix, SetFramePattern, InsertFrame };
 struct Request {
 	Kind kind = Kind::Status;
 	LocalAgentEdit::Request edit;
 	LocalAgentFrameInspection::Request matrix;
 	LocalAgentFramePattern::Request framePattern;
+	LocalAgentFrameInsertion::Request insertion;
 	unsigned int track = 0, channel = 0, pattern = 0, start = 0;
 	unsigned int slot = 0, selector = 0;
 };
@@ -27,6 +29,10 @@ inline const char *Parse(const std::string &text, Request &request)
 {
 	auto space = text.find(' ');
 	auto verb = text.substr(0, space);
+	if (verb == "insert_frame") {
+		request.kind = Kind::InsertFrame;
+		return LocalAgentFrameInsertion::Parse(text, request.insertion);
+	}
 	if (verb == "set_frame_pattern") {
 		request.kind = Kind::SetFramePattern;
 		return LocalAgentFramePattern::Parse(text, request.framePattern);

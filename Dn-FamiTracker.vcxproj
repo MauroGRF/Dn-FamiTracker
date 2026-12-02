@@ -761,6 +761,8 @@
     <ClInclude Include="Source\LocalAgentNoteAction.h" />
     <ClInclude Include="Source\LocalAgentFramePattern.h" />
     <ClInclude Include="Source\LocalAgentFramePatternAction.h" />
+    <ClInclude Include="Source\LocalAgentFrameInsertion.h" />
+    <ClInclude Include="Source\LocalAgentFrameInsertionAction.h" />
     <ClInclude Include="Source\FamiTracker.h" />
     <ClInclude Include="Source\FamiTrackerDoc.h" />
     <ClInclude Include="Source\FamiTrackerTypes.h" />

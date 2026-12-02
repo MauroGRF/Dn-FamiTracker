@@ -299,6 +299,8 @@ add_executable(${exe}
         Source/LocalAgentNoteAction.h
         Source/LocalAgentFramePattern.h
         Source/LocalAgentFramePatternAction.h
+        Source/LocalAgentFrameInsertion.h
+        Source/LocalAgentFrameInsertionAction.h
         Source/FamiTracker.cpp
         Source/FamiTracker.h
         Source/FamiTrackerDoc.cpp

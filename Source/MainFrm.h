@@ -32,6 +32,7 @@
 #include "PatternData.h"
 #include "LocalAgentEdit.h"
 #include "LocalAgentFramePattern.h"
+#include "LocalAgentFrameInsertion.h"
 
 enum frame_edit_pos_t { 
 	FRAME_EDIT_POS_TOP, 
@@ -116,6 +117,7 @@ public:
 	bool	AgentHistoryStale() const;
 	std::string AgentPitchRequest(const LocalAgentEdit::Request &request, CFamiTrackerDoc &doc);
 	std::string AgentFramePatternRequest(const LocalAgentFramePattern::Request &request, CFamiTrackerDoc &doc);
+	std::string AgentFrameInsertionRequest(const LocalAgentFrameInsertion::Request &request, CFamiTrackerDoc &doc);
 
 	bool	ChangeAllPatterns() const;
 	

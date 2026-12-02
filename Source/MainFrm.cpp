@@ -30,6 +30,7 @@
 #include "LocalAgentInstrumentInspection.h"
 #include "LocalAgentNoteAction.h"
 #include "LocalAgentFramePatternAction.h"
+#include "LocalAgentFrameInsertionAction.h"
 #include "ExportDialog.h"
 #include "CreateWaveDlg.h"
 #include "InstrumentEditDlg.h"
@@ -1805,6 +1806,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				if (!doc->IsFileLoaded())
 					return request.kind == LocalAgentInspection::Kind::Status ?
 						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
+				if (request.kind == LocalAgentInspection::Kind::InsertFrame)
+					return AgentFrameInsertionRequest(request.insertion, *doc);
 				if (request.kind == LocalAgentInspection::Kind::SetFramePattern)
 					return AgentFramePatternRequest(request.framePattern, *doc);
 				if (request.kind == LocalAgentInspection::Kind::FrameMatrix)
@@ -3025,6 +3028,35 @@ std::string CMainFrame::AgentFramePatternRequest(const LocalAgentFramePattern::R
 		m_agentHistory = doc.AgentLifetime();
 		recorded->Commit();
 		if (doc.GetPatternAtFrame(request.track, request.frame, request.channel) != request.pattern)
+			return LocalAgentEdit::Error("outcome_unknown");
+	}
+	catch (CException *e) { e->Delete(); return LocalAgentEdit::Error("outcome_unknown"); }
+	catch (...) { return LocalAgentEdit::Error("outcome_unknown"); }
+	return reply;
+}
+
+std::string CMainFrame::AgentFrameInsertionRequest(const LocalAgentFrameInsertion::Request &request, CFamiTrackerDoc &doc)
+{
+	using InsertAction = LocalAgentFrameInsertionAction<CFamiTrackerDoc>;
+	LocalAgentFrameInsertion::Plan plan;
+	std::string reply;
+	std::unique_ptr<InsertAction> action;
+	try {
+		if (const char *error = LocalAgentFrameInsertion::Prepare(request, doc, plan))
+			return LocalAgentEdit::Error(error);
+		reply = LocalAgentFrameInsertion::Result(request, plan);
+		m_history->PrepareCapacity();
+		action = std::make_unique<InsertAction>(doc, request, plan, UPDATE_FRAME);
+	}
+	catch (const std::bad_alloc &) { return LocalAgentEdit::Error("allocation_failed"); }
+
+	// The initial Redo is disarmed. Do not remove any row if recording/commit
+	// fails before AddFrames actually succeeds; later ambiguity is UNKNOWN.
+	auto *recorded = action.release();
+	try {
+		if (!AddAction(recorded)) return LocalAgentEdit::Error("conflict");
+		m_agentHistory = doc.AgentLifetime();
+		if (!recorded->Commit() || !recorded->Live() || !LocalAgentFrameInsertion::Readback(request, plan, doc))
 			return LocalAgentEdit::Error("outcome_unknown");
 	}
 	catch (CException *e) { e->Delete(); return LocalAgentEdit::Error("outcome_unknown"); }
