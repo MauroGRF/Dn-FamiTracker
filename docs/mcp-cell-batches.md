@@ -105,9 +105,16 @@ requires UNKNOWN rather than a universal rollback claim.
 Current observed checks include six production storage tests, eleven native
 TCP/core/action/History tests, and ten SDK/probe tests, including two official
 stdio-to-production-native-core fixture checks. Framing limits, 512-entry batches
-and allocation-disabled recording/publication pass. Full regressions, baseline
-differential and independent final verification remain pending. Exact maximal-width 512-entry serializers use 33,459 request bytes with
-a 128-character credential and at most 64,641 reply bytes including LF.
+and allocation-disabled recording/publication pass. The isolated integrated suite
+passes **262/262** tests. A base-relative differential preserves all 17 previous
+tool schemas and checks 34 native replies, 17 exact CLI exit/stdout/stderr results,
+and 34 official SDK calls. Independent static inspection found no confirmed
+change-caused blocker; its pre-existing memory-exhaustion advisory remains outside
+this change. The first integrated run's three additive-help golden failures and
+the corrected focused/full passes are retained in the task log.
+
+Exact maximal-width 512-entry serializers use 33,459 request bytes with a
+128-character credential and at most 64,641 reply bytes including LF.
 
 Portable fixtures compile actual production helpers, parser, bridge, batch action
 and History, but use a modeled Document/compatibility adapter. They do **not**
