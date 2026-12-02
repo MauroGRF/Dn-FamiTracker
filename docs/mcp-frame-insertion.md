@@ -127,6 +127,12 @@ including free-slot lookup and bookmark insertion/removal; it does not compile
 or establish execution proof of native CFamiTrackerDoc, MFC AddAction, actual UI
 locking/notifications, selection behavior or modified/exceeded bookkeeping.
 
+`tests/test_dnft_mcp_insertion.py` uses the official MCP SDK and that isolated
+fixture. It verifies strict pre-coercion arguments/zero-send local rejection,
+exact discovery/results/errors, explicit matrix verification and one-send UNKNOWN
+classification for both lost and invalid replies after an actual fixture
+insertion. Those assertions do not execute the user's open application.
+
 The fixture checks no-free atomic rejection, genuinely free00, orphan notes,
 hidden rows, full-token/full-channel wire size, capacity, guards, preserved
 backing data, shifted/restored bookmarks, selection-independent undo, deterministic
@@ -134,3 +140,11 @@ redo/no merge, preallocation/revalidation failures, post-record ambiguity and st
 lifetime. Native source inspection separately establishes const occupancy lookup,
 scalar/nonallocating reference edits and safe bookmark/count ordering. Real
 Windows/MFC compilation and application insert/undo acceptance remain future work.
+Portable acceptance passed: **235/235 integrated tests**, including11 native
+insertion and10 official-SDK cases. The16-tool differential compared32 native
+replies,16 exact probe exit/stdout/stderr cases,32 SDK calls and16 unchanged
+schemas; independent static review passed without running native Windows code.
+These are isolated implementation checks, not permission to edit the open song.
+
+Execution results, review evidence and the deferred acceptance boundary are kept
+in the [feature log](../odd/tasks/mcp-frame-insertion.md).
