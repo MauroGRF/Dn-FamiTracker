@@ -123,9 +123,24 @@ selection-independent undo/redo, no merge, precommit allocation/revalidation
 failures, recorded postcommit ambiguity, stale identity and unchanged note data.
 Its recording harness models `AddAction` order; it is **not native MFC execution**.
 
+`tests/test_dnft_mcp_frame_pattern.py` uses the official MCP SDK with that
+isolated production TCP/action fixture. It checks strict discovery/arguments,
+local rejection without sends, exact results/errors, duplicate/framing/size
+validation, explicit matrix readback, preserved notes/history and a lost reply
+after a real fixture assignment. The latter must stay UNKNOWN with exactly one
+send and an undoable action; it is not a test on the user's open application.
+
 The action is header-only so the same implementation can be instantiated in
 portable tests and the application. Header listings are registered in CMake and
 the Windows project/filters; no new compiled translation unit or dependency is
 needed. Real Windows compilation, UI notifications/locking, allocation behavior,
 and application undo/redo remain unverified until the separately authorized
 future candidate build/live acceptance. No current user module was edited.
+
+Portable acceptance for this stage passed: native 11/11, official SDK 11/11 and
+integrated 214/214. A baseline differential preserved all 15 prior schemas and
+compared 30 native replies, 15 exact probe exit/stdout/stderr cases and 30 SDK
+calls. Independent static review passed; it did not run Windows/MFC. Initial
+failed checks, the isolated diagnostic and remaining proof limits are retained
+in the [feature log](../odd/tasks/mcp-frame-pattern.md), not erased by the final
+successful run.
