@@ -1,11 +1,24 @@
 # Edit a phrase with one native Undo
 
-**Windows CI passed; live acceptance remains pending.** Candidate `7e04ce0c`
+**Windows CI and a live two-cell batch passed; native Undo acceptance is pending.** Candidate `7e04ce0c`
 built successfully in all nine jobs of run `46978808525`. The x64 Release bundle
 is downloaded; parent and independent local artifact checks pass for its
 hashes, archive contents, saved provenance and PE architecture. The shared launcher now targets `7e04ce0c` for both installed desktop entries,
-preserving their separate Read-only/Editing flags. No application was opened.
-An already-running older window is not upgraded by this change or by reconnecting.
+preserving their separate Read-only/Editing flags. The agent did not launch the
+application; the human opened Editing and confirmed the current document is a
+disposable copy. An already-running older window is not upgraded by retargeting
+or reconnecting.
+
+## Live acceptance (in progress)
+
+One official SDK `dnft_set_cells` call successfully changed two canonical-empty
+cells in Pulse 1, frame `00`, pattern `00`, rows `01`/`03`, to C4/E4. Complete raw
+readback of all six frames (1,920 visible cells), both contexts and status matched
+the expected result: only those two cells and `modified=false→true` changed.
+Instrument/volume/effect bytes and frame metadata were preserved. No Save or
+playback was initiated. Human-assisted native Undo → Redo → final Undo remains
+pending; do not infer 512-cell runtime, concurrency or failure-path coverage from
+this two-cell success.
 
 ## One call, explicit before-cells
 
@@ -159,5 +172,5 @@ already match the repository templates and need no rewrite:
 Retargeting changes the next launch, not the running process. Before reopening,
 preserve any wanted changes in the disposable copy and close the old window
 yourself; do not overwrite the original song. The agent has not opened, saved or
-closed the application. Live batch/Undo acceptance requires separate
-authorization; it is not an effect of updating these shortcuts.
+closed the application. Any further live edits require separate authorization;
+retargeting the shortcuts itself grants none.
