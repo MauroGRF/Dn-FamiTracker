@@ -1,9 +1,10 @@
 # Insert a frame without copying notes
 
 This stage adds guarded, explicit-address insertion after an existing frame.
-Native application compilation and live acceptance are deferred. The currently
-running matrix executable does not implement this operation. Do not exercise it
-on the user's original song; future live checks require disposable state.
+Windows candidate35eac703 compiled successfully in CI46914759831 (all9 jobs).
+Live acceptance is still pending; the previously opened matrix executable does
+not implement this operation. Do not exercise it on the user's original song;
+future live checks require disposable state. No app or shortcut was replaced.
 
 ## Empty-pattern policy
 
@@ -35,7 +36,9 @@ This dummy identity is not a request for the user's open song. `frame` is the
 existing anchor, not the new row index. The vector is a strict integer array;
 wire encoding is handled internally. The new tool advertises write/destructive/
 non-idempotent hints. Discovery becomes17; the previous16 schemas/results remain
-unchanged. Native compilation is still required before real application use.
+unchanged. The compiled candidate is available at
+`artifacts/mcp-frame-insertion/35eac703/app/Dn-FamiTracker.exe`; it has not been
+launched, and existing shortcuts still target the previous candidate.
 
 The SDK/probe require the exact success fields below, including matching identity,
 anchor/inserted index/counts, changed:true and a bounded complete vector. Each
@@ -138,8 +141,10 @@ hidden rows, full-token/full-channel wire size, capacity, guards, preserved
 backing data, shifted/restored bookmarks, selection-independent undo, deterministic
 redo/no merge, preallocation/revalidation failures, post-record ambiguity and stale
 lifetime. Native source inspection separately establishes const occupancy lookup,
-scalar/nonallocating reference edits and safe bookmark/count ordering. Real
-Windows/MFC compilation and application insert/undo acceptance remain future work.
+scalar/nonallocating reference edits and safe bookmark/count ordering. Windows/
+MFC compilation now passed all8 platform/configuration builds plus cc65 in the
+single authorized CI run. Actual application insertion/undo, UI locking/notifications,
+allocation and playback behavior remain pending controlled live acceptance.
 Portable acceptance passed: **235/235 integrated tests**, including11 native
 insertion and10 official-SDK cases. The16-tool differential compared32 native
 replies,16 exact probe exit/stdout/stderr cases,32 SDK calls and16 unchanged

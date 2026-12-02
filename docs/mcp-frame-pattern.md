@@ -2,9 +2,10 @@
 
 `set_frame_pattern` changes one numbered pattern reference, not the notes in a
 pattern. It is separate from duplication, cloning, frame insertion/deletion,
-range editing or track management. Native application compilation and live
-write/undo acceptance are deferred; the currently running matrix candidate does
-not implement this new write operation.
+range editing or track management. Windows candidate35eac703 includes this
+operation and guarded insertion; CI46914759831 passed all9 jobs. Live write/undo
+acceptance is still pending. The previously opened matrix candidate837deb9a does
+not gain this operation automatically; no application or shortcut was replaced.
 
 ## Reference semantics
 
@@ -40,8 +41,9 @@ hints: callers must not automatically retry it, despite same-value no-op support
 The probe exposes the same positional operation and help. A verified precommit
 native error is reported as `Frame pattern assignment rejected: CODE; no changes
 made.` An older tracker returning `unknown_command` explicitly requests an
-updated tracker; it does not trigger a fallback. Only native compilation later
-can make that operation available in the user's currently running executable.
+updated tracker; it does not trigger a fallback. The compiled candidate is at
+`artifacts/mcp-frame-insertion/35eac703/app/Dn-FamiTracker.exe`. It has not been
+launched; using it requires a separately controlled application switch.
 
 Lost, malformed, duplicate-key, oversized, unexpected, inconsistent or uncertain
 replies return `Frame pattern assignment outcome unknown. Re-read the frame
@@ -133,9 +135,10 @@ send and an undoable action; it is not a test on the user's open application.
 The action is header-only so the same implementation can be instantiated in
 portable tests and the application. Header listings are registered in CMake and
 the Windows project/filters; no new compiled translation unit or dependency is
-needed. Real Windows compilation, UI notifications/locking, allocation behavior,
-and application undo/redo remain unverified until the separately authorized
-future candidate build/live acceptance. No current user module was edited.
+needed. Windows/MFC compilation passed for x64/Win32 Release, Debug and both ASAN
+configurations in CI46914759831. This does not establish runtime UI notifications,
+locking, allocation behavior or application undo/redo; those remain pending
+separate disposable-state live acceptance. No current user module was edited.
 
 Portable acceptance for this stage passed: native 11/11, official SDK 11/11 and
 integrated 214/214. A baseline differential preserved all 15 prior schemas and
