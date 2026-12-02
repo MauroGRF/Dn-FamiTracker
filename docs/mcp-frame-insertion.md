@@ -4,7 +4,11 @@ This stage adds guarded, explicit-address insertion after an existing frame.
 Windows candidate35eac703 compiled successfully in CI46914759831 (all9 jobs).
 Live acceptance is still pending; the previously opened matrix executable does
 not implement this operation. Do not exercise it on the user's original song;
-future live checks require disposable state. No app or shortcut was replaced.
+live checks require disposable state. No app or shortcut was replaced.
+A single guarded reference change has returned success on the test copy; a
+separate read-only audit matches the expected 1,920 visible-cell views. The
+initial post-read failed with `busy` and remains recorded as a failure. Native
+undo/redo and insertion are still pending; this is not full-module byte proof.
 
 ## Empty-pattern policy
 
@@ -37,8 +41,9 @@ existing anchor, not the new row index. The vector is a strict integer array;
 wire encoding is handled internally. The new tool advertises write/destructive/
 non-idempotent hints. Discovery becomes17; the previous16 schemas/results remain
 unchanged. The compiled candidate is available at
-`artifacts/mcp-frame-insertion/35eac703/app/Dn-FamiTracker.exe`; it has not been
-launched. The shared project launcher now targets this candidate, preserving
+`artifacts/mcp-frame-insertion/35eac703/app/Dn-FamiTracker.exe`; the human opened
+the editing shortcut on a declared disposable copy. The shared launcher targets
+this candidate, preserving
 read-only/editing separation. Both installed entries in
 `/home/mauro/Escritorio/Instaladores/` were validated against the repository
 templates and invoke that helper; only the editing entry passes `--allow-write`.
