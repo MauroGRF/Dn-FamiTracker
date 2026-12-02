@@ -1,6 +1,6 @@
 # Edit a phrase with one native Undo
 
-**Windows CI and a live two-cell batch with native Undo/Redo passed; final restoration is pending.** Candidate `7e04ce0c`
+**Windows CI and a live two-cell batch with native Undo → Redo → final Undo passed.** Candidate `7e04ce0c`
 built successfully in all nine jobs of run `46978808525`. The x64 Release bundle
 is downloaded; parent and independent local artifact checks pass for its
 hashes, archive contents, saved provenance and PE architecture. The shared launcher now targets `7e04ce0c` for both installed desktop entries,
@@ -9,7 +9,7 @@ application; the human opened Editing and confirmed the current document is a
 disposable copy. An already-running older window is not upgraded by retargeting
 or reconnecting.
 
-## Live acceptance (in progress)
+## Live acceptance (two cells, complete)
 
 One official SDK `dnft_set_cells` call successfully changed two canonical-empty
 cells in Pulse 1, frame `00`, pattern `00`, rows `01`/`03`, to C4/E4. Complete raw
@@ -19,8 +19,18 @@ Instrument/volume/effect bytes and frame metadata were preserved. No Save or
 playback was initiated. One human native Undo restored the complete baseline:
 all 1,920 visible cells, contexts, metadata and `modified=false`. One native Redo
 then restored both notes and the complete expected after-state, including
-`modified=true`. Final Undo/restoration is still pending. Do not infer 512-cell
-runtime, concurrency or failure-path coverage from this two-cell success.
+`modified=true`. A final native Undo restored the complete baseline again,
+including `modified=false`, leaving neither temporary note in the visible song.
+The entire cycle used exactly one mutating SDK/native batch request; history
+operations were human-triggered and each readback was independently queried.
+
+Local evidence (ignored) is under
+`artifacts/mcp-cell-batches/live6-29c7a35c58d3e54b92aae0a50f5a4556/`, with full
+before/expected/observed data and a 12-file SHA256 manifest. The earlier one-frame
+preflight stopped before dispatch when its modified flag changed; it sent zero
+batch writes. That failure and its separate baseline remain recorded rather
+than being overwritten. Do not infer 512-cell runtime, concurrency or failure-path
+coverage from this two-cell success.
 
 ## One call, explicit before-cells
 
