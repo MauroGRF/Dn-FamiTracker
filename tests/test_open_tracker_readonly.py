@@ -59,7 +59,7 @@ class OpenTrackerTests(unittest.TestCase):
             expected['DNFT_BRIDGE_ALLOW_WRITE'] = '1'
         execute.assert_called_once_with(
             'wine', ['wine', str(TOOLS.parent /
-                               'artifacts/mcp-frame-matrix/837deb9a/app/Dn-FamiTracker.exe')],
+                               'artifacts/mcp-frame-insertion/35eac703/app/Dn-FamiTracker.exe')],
             expected)
 
     def test_default_preserves_desktop_and_removes_inherited_bridge_settings(self):
@@ -85,7 +85,7 @@ class OpenTrackerTests(unittest.TestCase):
         code, stdout, stderr, load, execute, _, _ = self.run_launcher(['--help'])
         self.assertEqual(code, 0)
         self.assertEqual(stderr, '')
-        self.assertIn('frame-matrix candidate 837deb9a', stdout)
+        self.assertIn('frame-operations candidate 35eac703', stdout)
         self.assertIn('--allow-write', stdout)
         self.assertIn('read-only by default', stdout)
         self.assertIn('child native environment only', stdout)

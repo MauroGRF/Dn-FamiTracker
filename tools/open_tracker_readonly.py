@@ -8,7 +8,7 @@ from dnft_bridge_config import bridge_environment, load_config
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Open frame-matrix candidate 837deb9a read-only by default.',
+    parser = argparse.ArgumentParser(description='Open frame-operations candidate 35eac703 read-only by default.',
                                      allow_abbrev=False)
     parser.add_argument('--allow-write', action='store_true',
                         help='Permit writes in the child native environment only (default: read-only).')
@@ -20,7 +20,7 @@ def main():
     env = bridge_environment(config, base)
     if args.allow_write:
         env['DNFT_BRIDGE_ALLOW_WRITE'] = '1'
-    exe = repo / 'artifacts/mcp-frame-matrix/837deb9a/app/Dn-FamiTracker.exe'
+    exe = repo / 'artifacts/mcp-frame-insertion/35eac703/app/Dn-FamiTracker.exe'
     os.execvpe('wine', ['wine', str(exe)], env)
 
 

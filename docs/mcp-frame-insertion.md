@@ -38,7 +38,9 @@ wire encoding is handled internally. The new tool advertises write/destructive/
 non-idempotent hints. Discovery becomes17; the previous16 schemas/results remain
 unchanged. The compiled candidate is available at
 `artifacts/mcp-frame-insertion/35eac703/app/Dn-FamiTracker.exe`; it has not been
-launched, and existing shortcuts still target the previous candidate.
+launched. The shared project launcher now targets this candidate, preserving
+read-only/editing separation. Installed shortcut files have not been verified:
+their previous directory is missing, so their current location is required.
 
 The SDK/probe require the exact success fields below, including matching identity,
 anchor/inserted index/counts, changed:true and a bounded complete vector. Each
