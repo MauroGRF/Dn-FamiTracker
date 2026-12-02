@@ -1,6 +1,6 @@
 # Edit a phrase with one native Undo
 
-**Windows CI and a live two-cell batch passed; native Undo acceptance is pending.** Candidate `7e04ce0c`
+**Windows CI and a live two-cell batch with native Undo/Redo passed; final restoration is pending.** Candidate `7e04ce0c`
 built successfully in all nine jobs of run `46978808525`. The x64 Release bundle
 is downloaded; parent and independent local artifact checks pass for its
 hashes, archive contents, saved provenance and PE architecture. The shared launcher now targets `7e04ce0c` for both installed desktop entries,
@@ -16,9 +16,11 @@ cells in Pulse 1, frame `00`, pattern `00`, rows `01`/`03`, to C4/E4. Complete r
 readback of all six frames (1,920 visible cells), both contexts and status matched
 the expected result: only those two cells and `modified=false→true` changed.
 Instrument/volume/effect bytes and frame metadata were preserved. No Save or
-playback was initiated. Human-assisted native Undo → Redo → final Undo remains
-pending; do not infer 512-cell runtime, concurrency or failure-path coverage from
-this two-cell success.
+playback was initiated. One human native Undo restored the complete baseline:
+all 1,920 visible cells, contexts, metadata and `modified=false`. One native Redo
+then restored both notes and the complete expected after-state, including
+`modified=true`. Final Undo/restoration is still pending. Do not infer 512-cell
+runtime, concurrency or failure-path coverage from this two-cell success.
 
 ## One call, explicit before-cells
 
