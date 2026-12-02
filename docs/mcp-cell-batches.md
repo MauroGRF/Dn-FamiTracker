@@ -3,9 +3,9 @@
 **Windows CI passed; live acceptance remains pending.** Candidate `7e04ce0c`
 built successfully in all nine jobs of run `46978808525`. The x64 Release bundle
 is downloaded; parent and independent local artifact checks pass for its
-hashes, archive contents, saved provenance and PE architecture. The installed launcher still targets `35eac703`, which
-does not implement this operation. No application was opened or shortcut changed.
-Do not send a live batch to the open song or assume reconnecting upgrades it.
+hashes, archive contents, saved provenance and PE architecture. The shared launcher now targets `7e04ce0c` for both installed desktop entries,
+preserving their separate Read-only/Editing flags. No application was opened.
+An already-running older window is not upgraded by this change or by reconnecting.
 
 ## One call, explicit before-cells
 
@@ -142,6 +142,22 @@ these implementation checks.
   without replaying remote enumeration or regenerating the 7z listing.
 
 This establishes actual Windows/MFC compilation, not execution of live batch
-writes, UI locking, notifications or native Undo/Redo. The original executable,
-launchers, running application and song remain unchanged. No second CI, PR or
-merge was performed; subsequent tracking documentation stays local.
+writes, UI locking, notifications or native Undo/Redo. The build left the original executable, launchers, running application and song
+unchanged. A separately authorized launcher retarget is described below. No
+second CI, PR or merge was performed; subsequent tracking documentation stays local.
+
+## Installed shortcuts
+
+Both installed entries invoke `tools/open_tracker_readonly.py`, now pointing to
+`artifacts/mcp-cell-batches/7e04ce0c/app/Dn-FamiTracker.exe`. Their installed files
+already match the repository templates and need no rewrite:
+
+- **Read-only:** no write flag; inherited bridge write settings are removed.
+- **Editing enabled:** exact `--allow-write`; only the child receives native
+  write permission. Private configuration and desktop/Wine settings are reused.
+
+Retargeting changes the next launch, not the running process. Before reopening,
+preserve any wanted changes in the disposable copy and close the old window
+yourself; do not overwrite the original song. The agent has not opened, saved or
+closed the application. Live batch/Undo acceptance requires separate
+authorization; it is not an effect of updating these shortcuts.
