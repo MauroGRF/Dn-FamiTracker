@@ -10,10 +10,10 @@ S3. Standing user constraint: "preserva todos los cambios existentes. no reset n
 S4. Later build request: "ok, toca hacer compilacion entonces." Human explicitly authorized "Autorizar publicación y una compilación CI" for the grouped candidate in `odd/tasks/mcp-frame-insertion.md`; only build/publication deferral is superseded, not app launch or live writes.
 
 ## Tasks
-- T1 | S1-S3 native scalar preparation/assignment, explicit-address deferred Action, dispatch/build registration, portable TCP/history tests/native guide | parent inline after configured explorer | done | native11/11, oldpitch18/cell10/matrix8/headers1 PASS; commitfcf388ac; nativeMFC/liveproofT4.
+- T1 | S1-S3 native scalar preparation/assignment, explicit-address deferred Action, dispatch/build registration, portable TCP/history tests/native guide | parent inline after configured explorer | done | native11/11, oldpitch18/cell10/matrix8/headers1 PASS; commitfcf388ac; MFCcompileT4 done; liveT5 pending.
 - T2 | S1-S3 strict SDK/probe operation, errors/help, public SDK tests/docs | parent inline after fixed T1 contract | done | publicSDK11/11, exactprobehelp/exit/stdout/stderr, syntax/diff PASS; commit732e12c8; integratedsuiteT3.
-- T3 | S1-S3 integrated suite, old-tool differential, independent static risk review/evidence | parent + gentle-ai-verify | done | commit5448b28a; correctedfullsuite214/214,15oldtool differential PASS, independentstaticPASS; initialfailedchecks retainedL11-L13; nativeMFC/liveT4 deferred.
-- T4 | S1-S4 grouped native Windows/MFC build/download | parent with explicit fork publication authorization | done | candidate35eac703, CI46914759831 all9jobs PASS; x64Release15626595559 validated; evidence commit pending.
+- T3 | S1-S3 integrated suite, old-tool differential, independent static risk review/evidence | parent + gentle-ai-verify | done | commit5448b28a; correctedfullsuite214/214,15oldtool differential PASS, independentstaticPASS; initialfailedchecks retainedL11-L13; MFCcompileT4 done; liveT5 pending.
+- T4 | S1-S4 grouped native Windows/MFC build/download | parent with explicit fork publication authorization | done | candidate35eac703, CI46914759831 all9jobs PASS; x64Release15626595559 validated; evidencecommit3a405ab9.
 - T5 | S1-S3 live frame-pattern assignment/undo acceptance on disposable state | future parent after separate authorization | blocked | new candidate not launched, original song/app/shortcuts unchanged.
 
 ## Log
