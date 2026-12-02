@@ -29,6 +29,7 @@
 #include "LocalAgentInspection.h"
 #include "LocalAgentInstrumentInspection.h"
 #include "LocalAgentNoteAction.h"
+#include "LocalAgentFramePatternAction.h"
 #include "ExportDialog.h"
 #include "CreateWaveDlg.h"
 #include "InstrumentEditDlg.h"
@@ -1804,6 +1805,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				if (!doc->IsFileLoaded())
 					return request.kind == LocalAgentInspection::Kind::Status ?
 						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
+				if (request.kind == LocalAgentInspection::Kind::SetFramePattern)
+					return AgentFramePatternRequest(request.framePattern, *doc);
 				if (request.kind == LocalAgentInspection::Kind::FrameMatrix)
 					return LocalAgentFrameInspection::Snapshot<stChanNote>(request.matrix, *doc, GetEffectFromChar);
 				if (request.kind == LocalAgentInspection::Kind::EditContext || request.kind == LocalAgentInspection::Kind::SetPitch ||
@@ -2992,6 +2995,36 @@ std::string CMainFrame::AgentPitchRequest(const LocalAgentEdit::Request &request
 		recorded->Commit();
 		stChanNote readback;
 		if (!doc.ReadPatternNote(request.track, request.pattern, request.channel, request.row, &readback) || !(readback == after))
+			return LocalAgentEdit::Error("outcome_unknown");
+	}
+	catch (CException *e) { e->Delete(); return LocalAgentEdit::Error("outcome_unknown"); }
+	catch (...) { return LocalAgentEdit::Error("outcome_unknown"); }
+	return reply;
+}
+
+std::string CMainFrame::AgentFramePatternRequest(const LocalAgentFramePattern::Request &request, CFamiTrackerDoc &doc)
+{
+	// Same UI/document lock and prepared-recording boundary as cell edits.
+	using FrameAction = LocalAgentFramePatternAction<CFamiTrackerDoc>;
+	unsigned int before = 0;
+	std::string reply;
+	std::unique_ptr<FrameAction> action;
+	try {
+		if (const char *error = LocalAgentFramePattern::Prepare(request, doc, before))
+			return LocalAgentEdit::Error(error);
+		reply = LocalAgentFramePattern::Result(request, before);
+		if (before == request.pattern) return reply; // In particular, keep redo intact.
+		m_history->PrepareCapacity();
+		action = std::make_unique<FrameAction>(doc, request, before, UPDATE_FRAME);
+	}
+	catch (const std::bad_alloc &) { return LocalAgentEdit::Error("allocation_failed"); }
+
+	auto *recorded = action.release();
+	try {
+		if (!AddAction(recorded)) return LocalAgentEdit::Error("conflict");
+		m_agentHistory = doc.AgentLifetime();
+		recorded->Commit();
+		if (doc.GetPatternAtFrame(request.track, request.frame, request.channel) != request.pattern)
 			return LocalAgentEdit::Error("outcome_unknown");
 	}
 	catch (CException *e) { e->Delete(); return LocalAgentEdit::Error("outcome_unknown"); }

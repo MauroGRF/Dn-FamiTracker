@@ -189,6 +189,7 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 						LocalAgentInspection::Request request;
 						const char *error = command == "status" ? nullptr : LocalAgentInspection::Parse(command, request);
 						request.edit.allowWrite = s.allowWrite;
+						request.framePattern.allowWrite = s.allowWrite;
 						if (error) s.output = LocalAgentInspection::Error(error);
 						else if (command == "status") s.output = snapshot();
 						else s.output = inspect ? inspect(request) : LocalAgentInspection::Error("not_loaded");

@@ -31,6 +31,7 @@
 #include "FindDlg.h"		// // //
 #include "PatternData.h"
 #include "LocalAgentEdit.h"
+#include "LocalAgentFramePattern.h"
 
 enum frame_edit_pos_t { 
 	FRAME_EDIT_POS_TOP, 
@@ -114,6 +115,7 @@ public:
 	bool	InvalidateAgentHistory();
 	bool	AgentHistoryStale() const;
 	std::string AgentPitchRequest(const LocalAgentEdit::Request &request, CFamiTrackerDoc &doc);
+	std::string AgentFramePatternRequest(const LocalAgentFramePattern::Request &request, CFamiTrackerDoc &doc);
 
 	bool	ChangeAllPatterns() const;
 	

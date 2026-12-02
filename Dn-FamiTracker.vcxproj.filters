@@ -773,6 +773,12 @@
     <ClInclude Include="Source\LocalAgentNoteAction.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Source\LocalAgentFramePattern.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\LocalAgentFramePatternAction.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Source\LocalAgentBridge.h">
       <Filter>Header Files</Filter>
     </ClInclude>
