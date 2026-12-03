@@ -1,6 +1,6 @@
 # Edit frame structure in one atomic batch
 
-Use `dnft_frame_context(track)` followed by `dnft_edit_frames(...)` to change frame references and structure without editing notes. Both tools require an updated native tracker. Discovery exposes **20 tools**; the compatibility contract requires the previous 18 tools to retain their schemas and results. The first remote differential passed, but the complete suite failed; see the observed results below. Application/MFC runtime verification remains separate from portable boundary tests.
+Use `dnft_frame_context(track)` followed by `dnft_edit_frames(...)` to change frame references and structure without editing notes. Both tools require an updated native tracker. Discovery exposes **20 tools**; the compatibility contract requires the previous 18 tools to retain their schemas and results. The corrected remote suite and old-command differential passed; see the observed results below. The initial failed run remains recorded for provenance. Application/MFC runtime verification remains separate from portable boundary tests.
 
 ## Quick path
 
@@ -122,7 +122,7 @@ Only fresh `g++` invocations in the differential receive a 90-second compilation
 - The original Windows jobs build candidate binaries with MSVC/MFC. A successful build alone does not establish Undo/Redo, UI selection safety, real bridge startup permissions, or behavior in a live document.
 - No real configuration, credentials, song mutation, application launch, playback, Save, or agentic UI/settings work is part of these checks. Real-runtime validation remains separately authorized work.
 
-### Observed results: candidate `6e354187`
+### Initial failed attempt: candidate `6e354187`
 
 [Workflow 47032483495](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/47032483495) ran once against `6e3541879b3cb326859da1758e92608ca1b832f5`:
 
@@ -133,11 +133,31 @@ Only fresh `g++` invocations in the differential receive a 90-second compilation
 | Native frame cases | 25/26 passed, including official SDK/native history and both bookmark guards; framing test errored before its fragmentation assertions. |
 | Old-command differential | Passed: 36 TCP replies, 18 exact CLI captures, 36 SDK calls, 18 unchanged schemas; empty adapter stderr and host exit 0. |
 
-Failures exposed a synthetic `min` macro/header incompatibility, an EOF-based test reader reporting TCP reset, and a launcher test depending on an absent historical binary. Scoped source/fixture corrections are prepared, with AST/diff checks only; **no corrected runtime result is claimed**. The frame reader still fails on reset before a complete LF; the first failure did not record whether LF had already arrived. Production launcher defaults, authentication, transport caps and deadlines remain unchanged.
+Failures exposed a synthetic `min` macro/header incompatibility, an EOF-based test reader reporting TCP reset, and a launcher test depending on an absent historical binary. Scoped source/fixture corrections were prepared after these failures and subsequently verified by the corrected portable run below. The frame reader still fails on reset before a complete LF; the first failure did not record whether LF had already arrived. Production launcher defaults, authentication, transport caps and deadlines remain unchanged.
 
 The downloaded x64 Release executable is at local `artifacts/mcp-frame-batches/6e354187/candidate/app/Dn-FamiTracker.exe` (5,444,096 bytes; SHA256 `38cac279045cffebee764b7542321fc49f173b039487bb004701a53df31a679a`). GitHub digest/run/head, ZIP/7z structure and AMD64 PE32+ were checked. Its manifest explicitly records `ci_conclusion: failure` and `candidate_approved: false`. **It does not contain the follow-up corrections and is not approved for use.** It was not opened or selected by the launchers. Full logs and the differential report are retained locally under `artifacts/mcp-frame-batches/6e354187/portable-evidence/`.
 
-The initial authorized publication/workflow budget was consumed. The human subsequently authorized one additional corrected publication/workflow and candidate validation after independent review found no concrete blocker. Its results are still pending; there is no automatic rerun beyond that authorization. Windows application/runtime acceptance remains outstanding.
+The initial authorized publication/workflow budget was consumed. The human authorized one additional corrected publication/workflow after independent review found no concrete blocker. That corrected run succeeded as recorded below; no automatic rerun beyond that authorization is permitted. Windows application/runtime acceptance remains outstanding.
+
+### Corrected candidate: `8388aaf6`
+
+[Workflow 47131740563](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/47131740563) completed successfully against `8388aaf600db0b5c84997019c58a6910d1c8b1f0`:
+
+| Check | Observed result |
+|---|---|
+| Complete workflow | **10/10 jobs passed:** nine Windows build/package jobs and portable verification. |
+| Complete portable suite | **314/314 passed** in 405.624 seconds, zero skipped; exit 0. |
+| Native frame cases | **26/26 passed**, including official SDK/native mixed-batch history, bookmark guards, framing/auth/caps and modeled selection. |
+| Dedicated LF reader | **5/5 passed**, including exact-cap acceptance, over-cap rejection and reset/EOF boundaries. |
+| Old-command differential | **Passed:** 36 TCP replies, 18 exact CLI captures, 36 SDK calls, 18 unchanged schemas; empty adapter stderr, host exit 0. |
+
+All three failures from the initial run are included in this successful complete suite. No protocol caps/deadlines, production launcher default or authentication rules were relaxed. The original failed evidence and candidate remain unchanged.
+
+Artifact `15736090760`, `Dn-FamiTracker_Dn0.5.3.0-160-g8388aaf6_47131740563_x64_Release`, was downloaded once. The local executable is `artifacts/mcp-frame-batches/8388aaf6/candidate/app/Dn-FamiTracker.exe`: **5,444,096 bytes**, AMD64 PE32+, SHA256 `07667713be3abeb22dc3d83bdb7641ea1d6e92b70a4b1e04220caaf57fbb1b8b`. ZIP SHA256 is `c9de9d0cb78aef9542f4ce120f81b670a1778d69f18d8677cbc8eebb92bcd137`; 7z SHA256 is `8eccdae204b3d88894f3bea9a7129be796f9bafa272d749cdc9bcbdabc8da3db`. Parent and independent checks bind the run/head/artifact/digest and validate archive paths/CRC, 14 extracted files (65,088,235 total uncompressed bytes) and the PE image. Independent `7z t` and all 14 streamed-member comparisons passed. Portable evidence ZIP members also match their retained files. The candidate manifest is approved **only for Windows-build, portable-behavior and delivery-integrity scope**; actual application/runtime validation is explicitly false.
+
+The independent reviewer initially encountered a listing-parser error (`Folder` versus directory `Attributes = D`); after diagnosing that representation, its corrected remaining validation and all archive checks exited 0. This was a verifier-script issue, not a candidate or CI failure. No tests or compilers were rerun locally.
+
+Full suite stdout/stderr/exit codes and differential JSON are retained under local `artifacts/mcp-frame-batches/8388aaf6/portable-evidence/files/`; candidate provenance is in the sibling `candidate/verification.json`. This validation covers the Windows build and portable behavior, **not actual MFC UI/navigation, live bridge startup or live Undo/Redo**. The executable was not launched, existing shortcuts were not retargeted, and no song/private configuration was changed. Agentic UI and in-application MCP settings remain deferred.
 
 ## Review path
 
