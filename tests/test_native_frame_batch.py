@@ -7,12 +7,70 @@ import unittest
 import test_native_pitch_edit as pitch
 import test_local_agent_bridge as transport
 
+def receive_frame_reply(connection):
+    """Stop at protocol LF: closing with unread oversized input can send RST."""
+    reply = b''
+    while b'\n' not in reply:
+        piece = connection.recv(4096)
+        if not piece:
+            raise EOFError('Native reply ended before LF')
+        reply += piece
+        if len(reply) > 262144:
+            raise AssertionError('Native frame reply exceeded its cap')
+    return reply
+
+
+class FrameReplyReaderTests(unittest.TestCase):
+    def test_complete_fragmented_line_does_not_read_later_reset(self):
+        from unittest.mock import Mock
+        connection = Mock()
+        connection.recv.side_effect = [b'{"ok":', b'false}\n', ConnectionResetError(104, 'reset')]
+        self.assertEqual(receive_frame_reply(connection), b'{"ok":false}\n')
+        self.assertEqual(connection.recv.call_count, 2)
+
+    def test_reset_before_complete_line_is_not_swallowed(self):
+        from unittest.mock import Mock
+        connection = Mock()
+        connection.recv.side_effect = [b'{', ConnectionResetError(104, 'reset')]
+        with self.assertRaises(ConnectionResetError):
+            receive_frame_reply(connection)
+        self.assertEqual(connection.recv.call_count, 2)
+
+    def test_eof_before_lf_is_rejected(self):
+        from unittest.mock import Mock
+        connection = Mock()
+        connection.recv.side_effect = [b'{}', b'']
+        with self.assertRaisesRegex(EOFError, '^Native reply ended before LF$'):
+            receive_frame_reply(connection)
+        self.assertEqual(connection.recv.call_count, 2)
+
+    def test_exact_reply_cap_including_lf_is_accepted(self):
+        from unittest.mock import Mock
+        connection = Mock()
+        connection.recv.side_effect = [b'x' * 4096] * 63 + [
+            b'x' * 4095 + b'\n', ConnectionResetError(104, 'reset')]
+        self.assertEqual(len(receive_frame_reply(connection)), 262144)
+        self.assertEqual(connection.recv.call_count, 64)
+
+    def test_reply_over_cap_is_rejected(self):
+        from unittest.mock import Mock
+        connection = Mock()
+        connection.recv.side_effect = [b'x' * 4096] * 64 + [b'\n']
+        with self.assertRaisesRegex(AssertionError, '^Native frame reply exceeded its cap$'):
+            receive_frame_reply(connection)
+        self.assertEqual(connection.recv.call_count, 65)
+
+
 class FrameTests(unittest.TestCase):
     start = pitch.PitchTests.start
     stop = staticmethod(pitch.PitchTests.stop)
     connect = pitch.PitchTests.connect
-    exchange = pitch.PitchTests.exchange
     control = pitch.PitchTests.control
+
+    def exchange(self, port, payload):
+        with self.connect(port) as connection:
+            connection.sendall(payload)
+            return receive_frame_reply(connection)
 
     @classmethod
     def setUpClass(cls):

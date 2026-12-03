@@ -62,7 +62,8 @@ os.execv(sys.argv[1], [sys.argv[1]])
             except ProcessLookupError:
                 pass
 
-    def run_launcher(self, *, mode="host", display=True, command_style="absolute", default_tracker=False):
+    def run_launcher(self, *, mode="host", display=True, command_style="absolute", default_tracker=False,
+                     provision_default=True):
         env = dict(self.env, DNFT_TEST_MODE=mode)
         if not display:
             env.pop("DISPLAY", None)
@@ -91,9 +92,26 @@ os.execv(sys.argv[1], [sys.argv[1]])
             env["PATH"] = "." + os.pathsep + env["PATH"]
             wine_command = "wine-fixture"
             client_command = ["client-fixture", "argument with spaces", "--literal"]
+        launcher = [str(LAUNCHER)]
+        if default_tracker:
+            # Keep the production default unchanged; provision only an inert file
+            # under a temporary project root, never the real artifact directory.
+            project = self.directory / 'project'
+            tracker = project / 'artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe'
+            if provision_default:
+                tracker.parent.mkdir(parents=True, exist_ok=True)
+                tracker.write_bytes(b'')
+            bootstrap = (
+                'import sys; from pathlib import Path; '
+                f'sys.path.insert(0, {str(ROOT / "tools")!r}); '
+                'import launch_dnft_mcp as launcher; '
+                f'launcher.ROOT=Path({str(project)!r}); '
+                'raise SystemExit(launcher.main())'
+            )
+            launcher = [str(client_python), '-c', bootstrap]
         with tempfile.TemporaryFile(mode="w+") as out, tempfile.TemporaryFile(mode="w+") as err:
             tracker_args = [] if default_tracker else ["--tracker", self.host]
-            process = subprocess.Popen([str(LAUNCHER), "--wine", wine_command, *tracker_args,
+            process = subprocess.Popen([*launcher, "--wine", wine_command, *tracker_args,
                                         "--startup-timeout", "2", "--config", str(self.directory / 'private/bridge.json'),
                                         "--", *client_command],
                                        cwd=self.directory, env=env, stdout=out, stderr=err)
@@ -131,8 +149,18 @@ os.execv(sys.argv[1], [sys.argv[1]])
             "Tracker exited before its bridge was ready (exit 7). If another instance is open, close it normally before retrying.\n",
         ))
         self.assertEqual(json.loads((self.directory / 'wine-argv.json').read_text()), [
-            str(ROOT / 'artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe'),
+            str(self.directory / 'project/artifacts/musical-inspection/54d8c73e/app/Dn-FamiTracker.exe'),
         ])
+
+    def test_missing_default_tracker_is_rejected_before_startup(self):
+        code, stdout, stderr = self.run_launcher(mode="exit", default_tracker=True,
+                                                provision_default=False)
+        self.assertEqual((code, stdout, stderr), (
+            2, '', 'Tracker, Wine or client/shell executable is unavailable; see --help.\n',
+        ))
+        self.assertFalse(self.pidfile.exists())
+        self.assertFalse((self.directory / 'wine-argv.json').exists())
+        self.assertFalse((self.directory / 'private/bridge.json').exists())
 
     def test_persistent_configuration(self):
         first = self.run_launcher(mode="exit")
