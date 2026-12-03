@@ -1,6 +1,6 @@
 # Edit frame structure in one atomic batch
 
-Use `dnft_frame_context(track)` followed by `dnft_edit_frames(...)` to change frame references and structure without editing notes. Both tools require an updated native tracker. Discovery exposes **20 tools**; the compatibility contract requires the previous 18 tools to retain their schemas and results. This is not a claim that the pending full suite or differential has passed. Application/MFC runtime verification remains separate from portable boundary tests.
+Use `dnft_frame_context(track)` followed by `dnft_edit_frames(...)` to change frame references and structure without editing notes. Both tools require an updated native tracker. Discovery exposes **20 tools**; the compatibility contract requires the previous 18 tools to retain their schemas and results. The first remote differential passed, but the complete suite failed; see the observed results below. Application/MFC runtime verification remains separate from portable boundary tests.
 
 ## Quick path
 
@@ -122,7 +122,22 @@ Only fresh `g++` invocations in the differential receive a 90-second compilation
 - The original Windows jobs build candidate binaries with MSVC/MFC. A successful build alone does not establish Undo/Redo, UI selection safety, real bridge startup permissions, or behavior in a live document.
 - No real configuration, credentials, song mutation, application launch, playback, Save, or agentic UI/settings work is part of these checks. Real-runtime validation remains separately authorized work.
 
-The new workflow, complete suite, and promoted differential are prepared but **not yet observed running** in this change. Do not infer a green CI result or Windows runtime verification from these instructions. The parent owns the single publication/run and subsequent candidate/evidence validation.
+### Observed results: candidate `6e354187`
+
+[Workflow 47032483495](https://github.com/MauroGRF/Dn-FamiTracker/actions/runs/47032483495) ran once against `6e3541879b3cb326859da1758e92608ca1b832f5`:
+
+| Check | Observed result |
+|---|---|
+| Windows build/package jobs | 9/9 passed (cc65 plus eight matrix builds). |
+| Complete portable suite | **Failed:** 308 tests in 402.553 seconds; 305 passed, two failed, one errored, zero skipped; exit 1. |
+| Native frame cases | 25/26 passed, including official SDK/native history and both bookmark guards; framing test errored before its fragmentation assertions. |
+| Old-command differential | Passed: 36 TCP replies, 18 exact CLI captures, 36 SDK calls, 18 unchanged schemas; empty adapter stderr and host exit 0. |
+
+Failures exposed a synthetic `min` macro/header incompatibility, an EOF-based test reader reporting TCP reset, and a launcher test depending on an absent historical binary. Scoped source/fixture corrections are prepared, with AST/diff checks only; **no corrected runtime result is claimed**. The frame reader still fails on reset before a complete LF; the first failure did not record whether LF had already arrived. Production launcher defaults, authentication, transport caps and deadlines remain unchanged.
+
+The downloaded x64 Release executable is at local `artifacts/mcp-frame-batches/6e354187/candidate/app/Dn-FamiTracker.exe` (5,444,096 bytes; SHA256 `38cac279045cffebee764b7542321fc49f173b039487bb004701a53df31a679a`). GitHub digest/run/head, ZIP/7z structure and AMD64 PE32+ were checked. Its manifest explicitly records `ci_conclusion: failure` and `candidate_approved: false`. **It does not contain the follow-up corrections and is not approved for use.** It was not opened or selected by the launchers. Full logs and the differential report are retained locally under `artifacts/mcp-frame-batches/6e354187/portable-evidence/`.
+
+The initial authorized publication/workflow budget was consumed. The human subsequently authorized one additional corrected publication/workflow and candidate validation after independent review found no concrete blocker. Its results are still pending; there is no automatic rerun beyond that authorization. Windows application/runtime acceptance remains outstanding.
 
 ## Review path
 
