@@ -70,6 +70,13 @@ class FrameTests(unittest.TestCase):
         self.control(port, 2)
         self.assertEqual(self.request(port, 'frame_context 0')['state'], result['after'])
 
+    def test_official_sdk_mixed_batch_native_history(self):
+        import asyncio
+        import test_dnft_mcp as sdk
+        import test_dnft_mcp_frame_batch_native as integration
+        if sdk.ClientSession is None:
+            self.skipTest('Official MCP SDK required (installed by GitHub verification)')
+        asyncio.run(integration.mixed_batch_native_history(self, sdk))
 
     def test_set_reference(self): self.check_operation('S 0 0 255')
     def test_insert_after(self): self.check_operation('I 0')
