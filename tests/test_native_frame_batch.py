@@ -231,7 +231,68 @@ class FrameTests(unittest.TestCase):
                 self.control(port, 0); self.control(port, 1)
                 self.assertEqual(self.context(port)['state'], before)
 
+    def test_later_bookmark_edits_veto_history_without_losing_state_or_stacks(self):
+        for redo in (False, True):
+            with self.subTest(redo=redo):
+                port = self.start()
+                batch = self.apply(port, ['D 1'])
+                if redo:
+                    self.control(port, 1)
+                self.control(port, 41)  # Nonundoable GUI-style bookmark edit.
+                self.control(port, 25)  # History preflight/exchange must not allocate.
+                state = self.context(port)
+                other = self.context(port, 1)
+                status = self.request(port, 'status')
+                enabled = self.request(port, 'macro 63 44 0')
+                self.assertEqual(enabled, dict(ok=True, can_undo=False, can_redo=False))
+                self.assertEqual(self.control(port, 2 if redo else 1), dict(ok=True))
+                self.assertEqual(self.context(port), state)
+                self.assertEqual(self.context(port, 1), other)
+                self.assertEqual(self.request(port, 'status'), status)
+                self.control(port, 42)  # Exact expected bookmark contents restore eligibility.
+                self.assertEqual(self.request(port, 'macro 63 44 0'),
+                    dict(ok=True, can_undo=not redo, can_redo=redo))
+                self.control(port, 2 if redo else 1)
+                self.assertEqual(self.context(port)['state'], batch['after' if redo else 'before'])
+                after = self.request(port, 'status')
+                self.assertEqual((after['history'], after['redo']), (1, 0) if redo else (0, 1))
+                for key in ('note_arrays', 'note_fingerprint', 'hidden_cell', 'actions'):
+                    self.assertEqual(after[key], status[key])
+                self.assertEqual(after['writes'], status['writes']+1)
+                self.assertEqual(after['updates'], status['updates']+2)  # Restore edit + exchange.
+                self.assertTrue(after['modified']); self.assertTrue(after['exceeded'])
 
+    def test_bookmark_guard_preserves_other_tracks_and_legacy_actions(self):
+        port = self.start()
+        batch = self.apply(port, ['D 1'])
+        self.control(port, 43)  # Only the other track's bookmarks change.
+        other = self.context(port, 1)
+        self.control(port, 1)
+        self.assertEqual(self.context(port)['state'], batch['before'])
+        self.assertEqual(self.context(port, 1), other)
+        self.control(port, 2)
+        self.assertEqual(self.context(port)['state'], batch['after'])
+        self.control(port, 41)  # Now the batch itself is vetoed, but not newer scalar actions.
+        blocked = self.context(port)
+        identity = blocked['document_id']
+        reply = self.request(port, f'set_frame_pattern 0 0 0 {identity} 0 254')
+        self.assertEqual(reply, dict(ok=True, protocol=1, document_id=identity, track=0,
+            frame=0, channel=0, changed=True, before=0, after=254))
+        scalar_state = self.context(port)
+        self.control(port, 1)
+        self.assertEqual(self.context(port), blocked)
+        self.assertEqual(self.request(port, 'macro 63 44 0'),
+            dict(ok=True, can_undo=False, can_redo=True))
+        state = self.request(port, 'status')
+        self.control(port, 1)
+        self.assertEqual(self.context(port), blocked)
+        self.assertEqual(self.request(port, 'status'), state)
+        self.control(port, 2)
+        self.assertEqual(self.context(port), scalar_state)
+        self.assertEqual(self.context(port, 1), other)
+        final = self.request(port, 'status')
+        self.assertEqual(final, dict(state, history=2, redo=0,
+            writes=state['writes']+1, updates=state['updates']+1))
 
     def test_history_capacity_interleaving_and_stale_document_lifetime(self):
         port = self.start()

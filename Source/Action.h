@@ -47,6 +47,11 @@ public:
 	// Redo the operation
 	virtual void Redo(CMainFrame *pMainFrm) const = 0;
 
+	// Nonmutating preflight before moving history ownership. Legacy actions
+	// remain unconditionally available; snapshot actions may protect later edits.
+	virtual bool CanUndo() const { return true; }
+	virtual bool CanRedo() const { return true; }
+
 	// // // Save the undo state before performing the action
 	virtual void SaveUndoState(const CMainFrame *pMainFrm) = 0;
 

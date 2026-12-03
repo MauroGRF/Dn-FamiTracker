@@ -78,6 +78,9 @@ struct Document {
             if (tracks[t]->IsPatternEmpty(c,p)) s.empty[c][p/8]|=static_cast<unsigned char>(1U<<(p%8));
         s.bookmarks=marks[t].SnapshotFrameBatch(); return s;
     }
+    bool MatchesFrameBatchBookmarks(unsigned t,const std::vector<FrameBatch::Bookmark> &expected) const noexcept {
+        return t<tracks.size() && marks[t].MatchesFrameBatch(expected);
+    }
     bool MatchesFrameBatchState(unsigned t,const FrameBatch::State &s) const noexcept {
         if (!tracks[t]->MatchesFrameTable(s) || !marks[t].MatchesFrameBatch(s.bookmarks)) return false;
         for (unsigned c=0;c<2;++c) for (unsigned p=0;p<256;++p)
@@ -149,12 +152,15 @@ int main() {
     while (running && std::chrono::steady_clock::now()<deadline) {
         bridge.Poll([&] { return doc.Status(history); },[&](const LocalAgentInspection::Request &r) -> std::string {
             if (r.kind==LocalAgentInspection::Kind::Macro && r.slot==63) {
+                if (r.selector==44) return std::string("{\"ok\":true,\"can_undo\":")+
+                    (history.CanUndo()?"true":"false")+",\"can_redo\":"+
+                    (history.CanRedo()?"true":"false")+"}";
                 if (r.selector==1 || r.selector==2) {
                     Guard guard(doc.mode==25);
                     if (historyLife && historyLife->stale) { history.Clear(); historyLife.reset(); }
                     else if (r.selector==1) {
                         if (auto *a=history.PopUndo()) a->Undo(nullptr);
-                        if (!history.CanUndo() && !doc.exceeded) doc.modified=false;
+                        if (history.GetUndoLevel()==0 && !doc.exceeded) doc.modified=false;
                     } else if (auto *a=history.PopRedo()) a->Redo(nullptr);
                 } else {
                     doc.mode=r.selector;
@@ -166,6 +172,11 @@ int main() {
                     if (r.selector==35) { doc.cursor=2; doc.start=0; doc.end=5; doc.selecting=true; }
                     if (r.selector==36) doc.selected=1;
                     if (r.selector==40) doc.marks[0].GetBookmark(0)->m_sName=std::string(150000,'x');
+                    if (r.selector==41 || r.selector==42 || r.selector==43) {
+                        auto *mark=doc.marks[r.selector==43?1:0].GetBookmark(0);
+                        mark->m_sName=r.selector==42 ? std::string{} : std::string("later\0edit",10);
+                        doc.SetModifiedFlag(); doc.SetExceededFlag(); doc.UpdateAllViews(nullptr,0);
+                    }
                 }
                 return "{\"ok\":true}";
             }

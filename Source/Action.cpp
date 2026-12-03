@@ -77,7 +77,7 @@ void History::Push(Action *pAction)
 
 Action *History::PopUndo()
 {
-	if (m_UndoStack.empty())
+	if (!CanUndo())
 		return nullptr;
 
 	Action *pAction = m_UndoStack.rbegin()->release();
@@ -88,7 +88,7 @@ Action *History::PopUndo()
 
 Action *History::PopRedo()
 {
-	if (m_RedoStack.empty())
+	if (!CanRedo())
 		return nullptr;
 
 	Action *pAction = m_RedoStack.rbegin()->release();
@@ -114,10 +114,10 @@ int History::GetRedoLevel() const
 
 bool History::CanUndo() const
 {
-	return !m_UndoStack.empty();
+	return !m_UndoStack.empty() && m_UndoStack.back()->CanUndo();
 }
 
 bool History::CanRedo() const
 {
-	return !m_RedoStack.empty();
+	return !m_RedoStack.empty() && m_RedoStack.back()->CanRedo();
 }

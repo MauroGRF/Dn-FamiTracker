@@ -5742,6 +5742,14 @@ FrameBatch::State CFamiTrackerDoc::CaptureFrameBatch(unsigned Track) const
     return state;
 }
 
+bool CFamiTrackerDoc::MatchesFrameBatchBookmarks(unsigned Track,
+        const std::vector<FrameBatch::Bookmark> &marks) const noexcept
+{
+    if (Track>=GetTrackCount() || !m_pTracks[Track] || !m_pBookmarkManager) return false;
+    const auto *collection=m_pBookmarkManager->GetCollection(Track);
+    return collection && collection->MatchesFrameBatch(marks);
+}
+
 bool CFamiTrackerDoc::MatchesFrameBatchState(unsigned Track,const FrameBatch::State &state) const noexcept
 {
     if (Track>=GetTrackCount() || !m_pTracks[Track] || !m_pTracks[Track]->MatchesFrameTable(state) ||

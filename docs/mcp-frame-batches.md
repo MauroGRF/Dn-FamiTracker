@@ -57,6 +57,8 @@ Each public state contains:
 
 Bookmarks preserve duplicates, collection order and arbitrary name bytes, including empty/non-UTF8 names. `name_hex` is lossless hex, not decoded text. `frame`/`row` are uint32, including positions outside current frame count/pattern length; `highlight` contains three int32s and `persist` is boolean. Insert/delete shift later bookmark positions, rejecting overflow before publication. Move/reorder remap only active old frame indices. Undo restores removed bookmarks and their original fields/order.
 
+GUI bookmark edits are not native history actions. If bookmarks on the target track have changed since a batch's current Undo/Redo boundary, that batch becomes unavailable rather than replacing those later edits. No history entries are removed: newer unaffected actions can still be undone/redone, other-track bookmark edits do not block the batch, and restoring the exact expected bookmarks makes it available again. This guard does not turn bookmark editing into an undoable operation.
+
 The SDK independently transforms the physical table, bookmark collection and occupancy evidence from `before`; it demands exact agreement with `after` and derives `changed` from the full state. A hidden-column/tail/bookmark change is not an active-order no-op. Occupancy bitmaps must remain unchanged.
 
 ## Failure handling: never automatically retry

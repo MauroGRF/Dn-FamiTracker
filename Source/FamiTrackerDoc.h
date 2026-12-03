@@ -207,6 +207,7 @@ public:
 	using FrameBatchStorage = FrameBatch::Storage<CBookmarkCollection::Contents>;
 	FrameBatch::State CaptureFrameBatch(unsigned Track) const;
 	bool MatchesFrameBatchState(unsigned Track, const FrameBatch::State &state) const noexcept;
+	bool MatchesFrameBatchBookmarks(unsigned Track, const std::vector<FrameBatch::Bookmark> &marks) const noexcept;
 	FrameBatchStorage PrepareFrameBatchStorage(unsigned Track, const FrameBatch::State &before, const FrameBatch::State &after) const;
 	bool ExchangeFrameBatchStorage(unsigned Track, FrameBatchStorage &storage) noexcept;
 

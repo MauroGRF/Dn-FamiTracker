@@ -3083,7 +3083,7 @@ void CMainFrame::OnEditUndo()
 	}
 
 	CFamiTrackerDoc	*pDoc = (CFamiTrackerDoc*)GetActiveDocument();			// // //
-	if (!m_history->CanUndo() && !pDoc->GetExceededFlag())
+	if (m_history->GetUndoLevel() == 0 && !pDoc->GetExceededFlag())
 		pDoc->SetModifiedFlag(false);
 }
 
