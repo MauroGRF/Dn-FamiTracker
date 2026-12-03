@@ -4,7 +4,7 @@
 #include "LocalAgentEdit.h"
 #include "FrameBatchStorage.h"
 #include <algorithm>
-#include <limits>
+#include <cstdint>
 
 namespace LocalAgentFrameBatch {
 constexpr std::size_t RequestCap=524288, ReplyCap=262144;
@@ -147,7 +147,7 @@ inline const char *Transform(const Request &r,FrameBatch::State &s) {
                 row[c]=static_cast<unsigned char>(p);
             }
             for (const auto &b:s.bookmarks)
-                if (b.frame>=at && b.frame==(std::numeric_limits<std::uint32_t>::max)()) return "out_of_range";
+                if (b.frame>=at && b.frame==UINT32_MAX) return "out_of_range";
             for (auto &b:s.bookmarks) if (b.frame>=at) ++b.frame;
             for (unsigned f=s.frames;f>at;--f) s.physical[f]=s.physical[f-1];
             s.physical[at]=row; ++s.frames;
