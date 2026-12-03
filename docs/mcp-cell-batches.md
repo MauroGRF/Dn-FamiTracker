@@ -3,8 +3,7 @@
 **Windows CI and a live two-cell batch with native Undo → Redo → final Undo passed.** Candidate `7e04ce0c`
 built successfully in all nine jobs of run `46978808525`. The x64 Release bundle
 is downloaded; parent and independent local artifact checks pass for its
-hashes, archive contents, saved provenance and PE architecture. The shared launcher now targets `7e04ce0c` for both installed desktop entries,
-preserving their separate Read-only/Editing flags. The agent did not launch the
+hashes, archive contents, saved provenance and PE architecture. The shared launcher initially targeted `7e04ce0c` for this acceptance. Both installed entries now follow the newer structural-frame candidate `8388aaf6`, preserving their separate Read-only/Editing flags; see [the current frame-batch delivery](mcp-frame-batches.md). The agent did not launch the
 application; the human opened Editing and confirmed the current document is a
 disposable copy. An already-running older window is not upgraded by retargeting
 or reconnecting.
@@ -173,9 +172,7 @@ second CI, PR or merge was performed; subsequent tracking documentation stays lo
 
 ## Installed shortcuts
 
-Both installed entries invoke `tools/open_tracker_readonly.py`, now pointing to
-`artifacts/mcp-cell-batches/7e04ce0c/app/Dn-FamiTracker.exe`. Their installed files
-already match the repository templates and need no rewrite:
+Both installed entries invoke `tools/open_tracker_readonly.py`. The original cell-batch acceptance used `artifacts/mcp-cell-batches/7e04ce0c/app/Dn-FamiTracker.exe`; after separate explicit authorization the helper now points to `artifacts/mcp-frame-batches/8388aaf6/candidate/app/Dn-FamiTracker.exe`. This supersedes only the launch target, not the historical acceptance/build evidence above. Fresh installed-file checks match the repository templates, so the entries need no rewrite:
 
 - **Read-only:** no write flag; inherited bridge write settings are removed.
 - **Editing enabled:** exact `--allow-write`; only the child receives native

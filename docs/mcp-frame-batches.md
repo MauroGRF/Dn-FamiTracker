@@ -157,7 +157,18 @@ Artifact `15736090760`, `Dn-FamiTracker_Dn0.5.3.0-160-g8388aaf6_47131740563_x64_
 
 The independent reviewer initially encountered a listing-parser error (`Folder` versus directory `Attributes = D`); after diagnosing that representation, its corrected remaining validation and all archive checks exited 0. This was a verifier-script issue, not a candidate or CI failure. No tests or compilers were rerun locally.
 
-Full suite stdout/stderr/exit codes and differential JSON are retained under local `artifacts/mcp-frame-batches/8388aaf6/portable-evidence/files/`; candidate provenance is in the sibling `candidate/verification.json`. This validation covers the Windows build and portable behavior, **not actual MFC UI/navigation, live bridge startup or live Undo/Redo**. The executable was not launched, existing shortcuts were not retargeted, and no song/private configuration was changed. Agentic UI and in-application MCP settings remain deferred.
+Full suite stdout/stderr/exit codes and differential JSON are retained under local `artifacts/mcp-frame-batches/8388aaf6/portable-evidence/files/`; candidate provenance is in the sibling `candidate/verification.json`. This validation covers the Windows build and portable behavior, **not actual MFC UI/navigation, live bridge startup or live Undo/Redo**. At artifact-validation completion, the executable was not launched, existing shortcuts had not been retargeted, and no song/private configuration was changed. The separately authorized shortcut update below changes the next-launch target only. Agentic UI and in-application MCP settings remain deferred.
+
+## Current desktop shortcuts
+
+After explicit authorization to update the existing pair, both entries in `/home/mauro/Escritorio/Instaladores/` use the shared helper's `8388aaf6` target:
+
+- `dnft-mcp-readonly.desktop` — **Read-only**, no write flag; inherited bridge credentials/write settings are stripped before loading the existing private configuration.
+- `dnft-mcp-edit.desktop` — **Editing enabled**, exact `--allow-write`; write permission is supplied only to the native child.
+
+The installed entries already match their generic repository templates; changing `tools/open_tracker_readonly.py` updates both without rewriting their bytes, ownership or executable mode. Verified backups are in local `artifacts/mcp-frame-batches/8388aaf6/desktop-backup/`. The helper retains `load_config(create=False)` and the existing desktop/Wine environment; it does not create or alter private configuration. Its help names the new candidate. Six lightweight checks intercept configuration loading and `os.execvpe`, never invoking Wine/the tracker; the new-target expectations were observed RED then GREEN. Independent final shortcut verification passed: installed-file type/owner/mode/hash and backup equality, exact template/argv/path binding, candidate identity and the two-literal helper diff were checked without running the application. Read-only and Editing permissions remain distinct.
+
+Retargeting does not upgrade a running window. Preserve wanted work and close any old window normally before opening the desired shortcut yourself. No application was opened, closed, saved or controlled by this update; actual frame-batch live acceptance remains outstanding.
 
 ## Review path
 
