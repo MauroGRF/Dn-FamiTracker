@@ -14,6 +14,7 @@ import dnft_mcp_matrix as matrix
 import dnft_mcp_frame as frame
 import dnft_mcp_insertion as insertion
 import dnft_mcp_batch as batch
+import dnft_mcp_frame_batch as frame_batch
 
 
 def main():
@@ -50,21 +51,42 @@ def main():
         'Writing set_cells takes NO positional arguments: bounded ASCII stdin contains '
         'TRACK DOCUMENT_ID COUNT (CHANNEL PATTERN ROW BEFORE MASK PATCH)*COUNT, '
         '1..512 unique cells. No terminal newline. One transaction/Undo, no retry; '
-        'batch-only request 65536/reply 131072 bytes including credential and LF.')
-    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern', 'insert_frame', 'set_cells'), default="status",
+        'batch-only request 65536/reply 131072 bytes including credential and LF. '
+        'Read-only frame_context TRACK[0-63] returns complete structural state (no notes). '
+        'Writing edit_frames takes NO positional arguments: bounded ASCII stdin contains '
+        'TRACK DOCUMENT_ID BEFORE_FRAME_COUNT CHANNEL_COUNT BEFORE_ORDER_HEX OP_COUNT OPS... . '
+        'Ops: S FRAME CHANNEL PATTERN; I FRAME; D FRAME; M FROM TO (final index); '
+        'R COUNT INDEX... (complete bijection). 1..256 sequential ops and frames, complete '
+        'active before-order guard. Lowest unused empty insertion slots; no note edits/cloning. '
+        'edit_frames-only request 524288; edit_frames/frame_context replies 262144 including LF. '
+        'One native Undo; startup opt-in required; no implicit reads/fallback/resend.')
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern', 'insert_frame', 'set_cells', 'frame_context', 'edit_frames'), default="status",
                         help="read-only query (default: status), or opt-in writing set_pitch/set_cell/set_frame_pattern/insert_frame")
     parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
                         help="local port; defaults to DNFT_BRIDGE_PORT")
     args = parser.parse_args()
+    is_structural = args.command in ('frame_context', 'edit_frames')
+    is_frame_batch = args.command == 'edit_frames'
     is_batch = args.command == 'set_cells'
     is_cell = args.command == 'set_cell'
     is_matrix = args.command == 'frame_matrix'
     is_frame = args.command == 'set_frame_pattern'
     is_insertion = args.command == 'insert_frame'
-    is_write = args.command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame', 'set_cells')
-    boundary = batch if is_batch else insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
-    if is_batch:
+    is_write = args.command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame', 'set_cells', 'edit_frames')
+    boundary = frame_batch if is_frame_batch else batch if is_batch else insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
+    if is_structural:
+        try:
+            if is_frame_batch:
+                if args.parameters:
+                    raise ValueError('extra arguments')
+                body = sys.stdin.buffer.read(frame_batch.BODY_LIMIT + 1).decode('ascii')
+                structural_parameters = frame_batch.positional(args.command, body)
+            else:
+                structural_parameters = frame_batch.positional(args.command, args.parameters)
+        except (ValueError, UnicodeError, TypeError, KeyError, OverflowError):
+            parser.error('invalid structural frame arguments; see --help for strict bounded input')
+    elif is_batch:
         try:
             if args.parameters:
                 raise ValueError('extra arguments')
@@ -107,7 +129,7 @@ def main():
             parser.error('invalid inspection arguments; see --help for bounded decimal indices')
     elif args.parameters:
         parser.error('ping/status accept no positional parameters')
-    command = args.command + ' ' + body if is_batch else ' '.join([args.command, *args.parameters])
+    command = args.command + ' ' + body if is_batch or is_frame_batch else ' '.join([args.command, *args.parameters])
     try:
         port = args.port if args.port is not None else int(os.environ.get("DNFT_BRIDGE_PORT", ""))
     except ValueError:
@@ -117,16 +139,18 @@ def main():
     token = os.environ.get("DNFT_BRIDGE_TOKEN", "")
     if not re.fullmatch(r"[0-9a-f]{32,128}", token):
         parser.error("DNFT_BRIDGE_TOKEN must contain 32-128 lowercase hexadecimal characters")
+    if is_frame_batch and len(f'{token}\t{command}\n') > frame_batch.REQUEST_LIMIT:
+        parser.error('invalid structural frame arguments; see --help for strict bounded input')
     if is_batch and len(f'{token}\t{command}\n') > batch.REQUEST_LIMIT:
         parser.error('invalid cell batch stdin; see --help for strict bounded input')
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=3) as connection:
             request = f"{token}\t{command}\n".encode("ascii")
-            if len(request) > (batch.REQUEST_LIMIT if is_batch else 256):
+            if len(request) > (frame_batch.REQUEST_LIMIT if is_frame_batch else batch.REQUEST_LIMIT if is_batch else 256):
                 raise ValueError('bridge request exceeds 256 bytes')
             connection.sendall(request)
             response = b""
-            limit = batch.LIMIT if is_batch else matrix.LIMIT if is_matrix else 2048
+            limit = frame_batch.LIMIT if is_structural else batch.LIMIT if is_batch else matrix.LIMIT if is_matrix else 2048
             while True:
                 chunk = connection.recv(limit + 1 - len(response))
                 if not chunk:
@@ -137,12 +161,21 @@ def main():
         if not response.endswith(b"\n") or response.count(b"\n") != 1:
             raise ValueError("incomplete or malformed bridge reply")
         raw = response.decode('ascii')
-        if (is_batch or is_frame or is_insertion) and '\r' in raw:
+        if (is_structural or is_batch or is_frame or is_insertion) and '\r' in raw:
             raise ValueError('invalid frame pattern reply framing')
         result = (matrix.decode_reply(raw) if is_matrix else
-                  pitch.decode_reply(raw) if is_batch or is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
+                  pitch.decode_reply(raw) if is_structural or is_batch or is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values() else json.loads(raw))
         if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
             raise ValueError("invalid bridge reply")
+        if is_structural:
+            if result['ok'] is True:
+                frame_batch.clean_reply(args.command, structural_parameters, result)
+            elif not is_write:
+                frame_batch.fields(result, ('ok','error'))
+                if type(result['error']) is not str:
+                    raise ValueError('error code')
+                if result['error'] == 'unknown_command':
+                    print('Frame context requires an updated tracker; no legacy fallback.', file=sys.stderr)
         if is_matrix:
             if result['ok'] is True:
                 matrix.clean_reply(matrix_parameters, result)

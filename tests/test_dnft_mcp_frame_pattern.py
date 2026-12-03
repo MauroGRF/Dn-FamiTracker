@@ -209,7 +209,7 @@ class FramePatternMCPTests(unittest.IsolatedAsyncioTestCase):
             process = await asyncio.create_subprocess_exec(sys.executable,str(ROOT/'tools/agent_bridge_probe.py'),
                 'set_frame_pattern',*values[:4],'05','2',env=env,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
             out,err = await asyncio.wait_for(process.communicate(),10)
-            choices = 'ping,status,context,order,notes,instruments,macro,dpcm,patch,wave,modulation,edit_context,set_pitch,set_cell,frame_matrix,set_frame_pattern,insert_frame,set_cells'
+            choices = 'ping,status,context,order,notes,instruments,macro,dpcm,patch,wave,modulation,edit_context,set_pitch,set_cell,frame_matrix,set_frame_pattern,insert_frame,set_cells,frame_context,edit_frames'
             usage = ('usage: agent_bridge_probe.py [-h] [--port PORT]\n'
                      f'                             [{{{choices}}}]\n'
                      '                             [parameters ...]\n'

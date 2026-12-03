@@ -403,7 +403,7 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
             result = subprocess.run([sys.executable,probe,'frame_matrix',*parameters],env=env,capture_output=True,text=True,timeout=5)
             self.assertEqual((result.returncode,result.stdout),(2,''))
             expected_usage = ('usage: agent_bridge_probe.py [-h] [--port PORT]\n'
-                '                             [{ping,status,context,order,notes,instruments,macro,dpcm,patch,wave,modulation,edit_context,set_pitch,set_cell,frame_matrix,set_frame_pattern,insert_frame,set_cells}]\n'
+                '                             [{ping,status,context,order,notes,instruments,macro,dpcm,patch,wave,modulation,edit_context,set_pitch,set_cell,frame_matrix,set_frame_pattern,insert_frame,set_cells,frame_context,edit_frames}]\n'
                 '                             [parameters ...]\n')
             self.assertEqual(result.stderr,expected_usage+'agent_bridge_probe.py: error: invalid frame matrix arguments; see --help for strict positional parameters\n')
             self.assertEqual(self.native(port,'status'),before)

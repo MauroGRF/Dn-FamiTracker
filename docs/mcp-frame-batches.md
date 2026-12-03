@@ -1,0 +1,127 @@
+# Edit frame structure in one atomic batch
+
+Use `dnft_frame_context(track)` followed by `dnft_edit_frames(...)` to change frame references and structure without editing notes. Both tools require an updated native tracker. Discovery exposes **20 tools**; the compatibility contract requires the previous 18 tools to retain their schemas and results. This is not a claim that the pending full suite or differential has passed. Application/MFC runtime verification remains separate from portable boundary tests.
+
+## Quick path
+
+1. Read `dnft_frame_context` for an explicit zero-based track.
+2. Copy its `document_id` and **entire** `state.patterns` matrix into the mutation's `document_id` and `expected_order`.
+3. Supply 1–256 operations. All indices address the virtual result of preceding operations.
+4. Check the returned `before`, `after`, and `changed`. An effective batch creates one native Undo action; a full structural no-op preserves history/redo/modified state but still requires startup write permission.
+
+```json
+{
+  "track": 0,
+  "document_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expected_order": [[0, 0], [1, 1]],
+  "operations": [
+    {"op": "insert_after", "frame": 0},
+    {"op": "set_reference", "frame": 1, "channel": 0, "pattern": 4},
+    {"op": "move", "from": 2, "to": 0},
+    {"op": "reorder", "order": [2, 0, 1]},
+    {"op": "delete", "frame": 2}
+  ]
+}
+```
+
+The identity above is a public example, not a credential. Obtain a fresh identity and before-order from the intended document; snapshots are not reservations.
+
+## Exact operation shapes
+
+| Operation | Exact keys | Meaning |
+|---|---|---|
+| Reference | `op: "set_reference", frame, channel, pattern` | Assign one active-channel reference; pattern 0–255. |
+| Insert | `op: "insert_after", frame` | Insert after an existing anchor. Choose the lowest unreferenced pattern empty over the current pattern length, independently per active channel. |
+| Delete | `op: "delete", frame` | Remove one frame and its bookmarks; leave note storage untouched. |
+| Move | `op: "move", from, to` | Both indices must exist before moving; `to` is the **final** index after removal. Same-index is a no-op. |
+| Reorder | `op: "reorder", order` | Complete bijection of current frame indices in new order. |
+
+Every intermediate frame count must remain 1–256. The before matrix has 1–256 rows, each with the same 1–28 active-channel count. All numeric input is exact integer input: booleans, floats, strings, nulls, missing keys and extra keys are rejected locally without sending. The document identity is exactly 32 lowercase hex characters. No range deletion, cloning, multi-track mutation or implicit read is performed.
+
+Insertion reserves its selected slots in the virtual order; deletion can free a slot for a later insertion. If any channel has no eligible slot, the entire batch rejects. There is no fallback to pattern00, note copying, clearing or note allocation. Hidden note rows beyond current pattern length remain untouched.
+
+## Audit the complete state
+
+Context returns `ok, protocol, document_id, track, track_count, channel_count, physical_channel_count, pattern_length, write_enabled, state`. Mutation returns the same address/dimension metadata, replacing `state, write_enabled` with `before, after, changed`.
+
+Each public state contains:
+
+| Field | Representation |
+|---|---|
+| `frame_count` | Current active count. |
+| `order` | Lowercase row-major active-reference byte hex. |
+| `patterns` | SDK-decoded active-reference matrix (not present on native wire). |
+| `physical_order` | All 256×28 physical-reference bytes, including inactive columns and unused tail rows. |
+| `empty_patterns` | One 64-character lowercase hex bitmap per active channel. Bit `p` is LSB-first within its byte and indicates current-length emptiness. |
+| `bookmarks` | Collection-order objects with exact fields `frame,row,highlight,persist,name_hex`. |
+
+Bookmarks preserve duplicates, collection order and arbitrary name bytes, including empty/non-UTF8 names. `name_hex` is lossless hex, not decoded text. `frame`/`row` are uint32, including positions outside current frame count/pattern length; `highlight` contains three int32s and `persist` is boolean. Insert/delete shift later bookmark positions, rejecting overflow before publication. Move/reorder remap only active old frame indices. Undo restores removed bookmarks and their original fields/order.
+
+The SDK independently transforms the physical table, bookmark collection and occupancy evidence from `before`; it demands exact agreement with `after` and derives `changed` from the full state. A hidden-column/tail/bookmark change is not an active-order no-op. Occupancy bitmaps must remain unchanged.
+
+## Failure handling: never automatically retry
+
+Only exact well-formed native **precommit** errors may report “no changes made”: `unauthorized`, `malformed`, `too_large`, `unknown_command`, `busy`, `not_loaded`, `write_disabled`, `identity_failed`, `out_of_range`, `conflict`, `allocation_failed`, `frame_limit`, `no_free_pattern`.
+
+- Last-frame deletion uses `frame_limit`; bookmark arithmetic overflow uses `out_of_range`.
+- Invalid operation/permutation syntax uses `malformed`; stale full before-order uses `conflict`.
+- `unknown_command` requires an updated binary. There is no scalar fallback.
+- `snapshot_failed`, `outcome_unknown`, unrecognized errors, malformed replies, mismatched state, lost connections and timeouts are **unknown outcomes**, never evidence that no changes occurred.
+- Every native post-record error must be `outcome_unknown`. Re-read context and inspect native history before deciding what to do; neither SDK nor probe resends.
+
+## Probe wire and budgets
+
+`frame_context TRACK` uses positional arguments and never consumes stdin. Only the new `edit_frames` path consumes its own bounded ASCII stdin payload containing the complete positional tail, without a newline:
+
+```text
+TRACK DOCUMENT_ID BEFORE_FRAME_COUNT CHANNEL_COUNT BEFORE_ORDER_HEX OP_COUNT OPS...
+```
+
+Operations encode as `S FRAME CHANNEL PATTERN`, `I FRAME`, `D FRAME`, `M FROM TO`, `R COUNT INDEX...`. Decimal scalars and single spaces are canonical; hex is lowercase; no trailing tokens. The probe adds the credential/TAB/command/LF framing. Credentials never enter argv or diagnostics.
+
+| Boundary | Request cap | Reply cap |
+|---|---:|---:|
+| `edit_frames` | 524288 | 262144 |
+| `frame_context` | 256 | 262144 |
+| Existing legacy commands | 256 | 2048 |
+| Existing `frame_matrix` | 256 | 32768 |
+| Existing `set_cells` | 65536 | 131072 |
+
+Caps include wire framing (reply LF included). Native/socket/process deadlines remain 2/3/4 seconds. No existing command gains stdin consumption or larger budgets. All test configuration and TCP replies are fixtures; these tests do not establish actual Windows/MFC execution or live-document behavior.
+
+## Portable verification and Windows build
+
+The existing on-push `.github/workflows/build-artifact.yml` retains its Windows 2022 cc65 job and eight x64/Win32 Release/Debug/ASAN matrix builds. A separate Ubuntu job, with read-only repository permission and a 30-minute job limit, prepares Python 3.14 and the unchanged official SDK pin (`mcp==2.3.0`). It requires `g++` on PATH. The portable job has no dependency on Windows builds; within that job verification is strictly sequential, not concurrent.
+
+The job runs these commands once, using its own SDK interpreter:
+
+```sh
+python -m venv artifacts/mcp-venv
+artifacts/mcp-venv/bin/python -m pip install -r tools/requirements-mcp.txt
+artifacts/mcp-venv/bin/python -u -m unittest discover -s tests -v
+artifacts/mcp-venv/bin/python -u tools/verification/frame_batch_compat.py \
+  --evidence-json artifacts/mcp-frame-batches/verification/compatibility.json
+```
+
+These are **GitHub execution instructions**, not authorization to run compilation or tests locally for this task. There is no new workflow trigger, dispatch, retry, or automatic rerun. The differential is an independent step after the suite has ended: it also runs after a failed suite unless the job is cancelled or the suite was skipped. Each step retains its own exit code; a failed suite still fails the job even if the differential succeeds. Separate complete stdout/stderr logs (including unittest totals), exit-code files, and differential JSON are uploaded with `always()` as `mcp-frame-batches-verification_<run_id>`. Output is unbuffered and streamed to the Actions log; no `tee` pipeline replaces the verifier's exit status. Cancellation or the overall job timeout can prevent final evidence from being written/uploaded.
+
+### Reproducible old-command differential
+
+`tools/verification/frame_batch_compat.py` is a standalone verification tool, **not** a unit test that reads Git history. Invoke it from the repository root with the official SDK virtualenv interpreter. `--help` describes the optional `--evidence-json PATH` output. Git must have the complete base commit `394294934bec666d15c885ca6f05e18163ac261a`; the workflow uses `fetch-depth: 0`. The tool archives only that commit's `Source`, `tools`, and `tests` into owned system-temporary scratch and compares them with the current tree. No absolute home directory or existing artifact virtualenv is embedded.
+
+The guarded totals on **each** side are 36 native TCP replies, 18 CLI exit/stdout/stderr captures, 36 SDK calls, and 18 legacy tool schemas. The TCP and SDK cases include the changed input (`edit_frames` as an extra token/key) on every legacy command. Only the two additive tools are excluded from legacy schema comparison, and only the complete advertised argparse command-choice list may lose the additive `frame_context,edit_frames` suffix for comparison. Existing random document identities are canonicalized in responses as in the prepared differential; other payloads, errors, schemas, and CLI exit/stdout/stderr are compared without relaxation.
+
+Only fresh `g++` invocations in the differential receive a 90-second compilation budget. Noncompiler helper bounds remain unchanged (20 seconds for archive subprocesses, 5 seconds for CLI captures/readiness, 8 seconds for SDK client reads, 3 seconds for host teardown/socket operations). These fixture supervision bounds do **not** replace the native/socket/probe protocol deadlines of 2/3/4 seconds. No failed command or timeout is retried. Compiler and adapter diagnostics are preserved; JSON reports PASS totals or FAIL diagnostics and a failure exits nonzero. Temporary archive, source adapters, executables, and stderr files are owned and removed by the tool's temporary contexts. Fake bridge credentials and fresh loopback ports are used; inherited `DNFT_BRIDGE_*` settings are replaced, no private config is supplied, and no tracker application is launched.
+
+### What the checks can establish
+
+- The full discovery command includes the existing command-preservation tests, `test_dnft_mcp_frame_batch.py`, `test_native_frame_batch.py`, and any prepared native/SDK integration tests. Actual test counts and outcomes come only from the uploaded run logs.
+- Portable native fixtures exercise production parsing/core/storage/history boundaries without the Windows application. SDK tests exercise public stdio/probe/TCP boundaries with controlled fixture replies. Modeled cursor/selection checks are not actual MFC UI coverage.
+- The original Windows jobs build candidate binaries with MSVC/MFC. A successful build alone does not establish Undo/Redo, UI selection safety, real bridge startup permissions, or behavior in a live document.
+- No real configuration, credentials, song mutation, application launch, playback, Save, or agentic UI/settings work is part of these checks. Real-runtime validation remains separately authorized work.
+
+The new workflow, complete suite, and promoted differential are prepared but **not yet observed running** in this change. Do not infer a green CI result or Windows runtime verification from these instructions. The parent owns the single publication/run and subsequent candidate/evidence validation.
+
+## Review path
+
+Review the independent validator/model in `tools/dnft_mcp_frame_batch.py`, then additive SDK registration and probe routing, then fake-native public tests in `tests/test_dnft_mcp_frame_batch.py`. Parent-owned integration crosses the production native boundary and checks old-command compatibility separately.
