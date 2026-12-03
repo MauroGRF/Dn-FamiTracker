@@ -32,6 +32,7 @@
 #include "LocalAgentFramePatternAction.h"
 #include "LocalAgentFrameInsertionAction.h"
 #include "LocalAgentCellBatchAction.h"
+#include "LocalAgentFrameBatchAction.h"
 #include "ExportDialog.h"
 #include "CreateWaveDlg.h"
 #include "InstrumentEditDlg.h"
@@ -1807,6 +1808,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				if (!doc->IsFileLoaded())
 					return request.kind == LocalAgentInspection::Kind::Status ?
 						"{\"ok\":true,\"protocol\":1,\"loaded\":false}" : LocalAgentInspection::Error("not_loaded");
+				if (request.kind == LocalAgentInspection::Kind::EditFrames || request.kind == LocalAgentInspection::Kind::FrameContext)
+					return AgentFrameBatchRequest(request.frames, *doc);
 				if (request.kind == LocalAgentInspection::Kind::SetCells)
 					return AgentCellBatchRequest(request.batch, *doc);
 				if (request.kind == LocalAgentInspection::Kind::InsertFrame)
@@ -3899,6 +3902,53 @@ void CMainFrame::OnUpdateSpeedCustom(CCmdUI *pCmdUI)
 
 	pCmdUI->Enable(!theApp.IsPlaying());		// // //
 	pCmdUI->SetCheck(pDoc->GetEngineSpeed() != 0);
+}
+
+void CMainFrame::ClampAgentFrameSelection(unsigned Track,unsigned Count)
+{
+    if (GetSelectedTrack()!=static_cast<int>(Track)) return;
+    auto *view=dynamic_cast<CFamiTrackerView *>(GetActiveView());
+    if (!view) return;
+    view->GetPatternEditor()->ClampFrameBatch(Count);
+    if (m_pFrameEditor) m_pFrameEditor->ClampFrameBatch(Count);
+}
+
+std::string CMainFrame::AgentFrameBatchRequest(const LocalAgentFrameBatch::Request &request,CFamiTrackerDoc &doc)
+{
+    using Batch=LocalAgentFrameBatchAction<CFamiTrackerDoc>;
+    LocalAgentFrameBatch::Plan plan;
+    std::string reply;
+    std::unique_ptr<Batch> action;
+    try {
+        const char *error=request.context ? LocalAgentFrameBatch::Capture(request,doc,plan) :
+            LocalAgentFrameBatch::Prepare(request,doc,plan);
+        if (error) return LocalAgentEdit::Error(error);
+        reply=LocalAgentFrameBatch::Result(request,doc,plan);
+        if (reply.empty()) return LocalAgentEdit::Error("too_large");
+        if (request.context || !plan.changed) return reply;
+        auto storage=doc.PrepareFrameBatchStorage(request.track,plan.before,plan.after);
+        m_history->PrepareCapacity();
+        action=std::make_unique<Batch>(doc,request,plan,std::move(storage),UPDATE_FRAME,
+            [](CMainFrame *frame,unsigned track,unsigned count) { if (frame) frame->ClampAgentFrameSelection(track,count); });
+    } catch (const std::bad_alloc &) { return LocalAgentEdit::Error("allocation_failed"); }
+    catch (const std::invalid_argument &) { return LocalAgentEdit::Error("conflict"); }
+
+    auto *recorded=action.release();
+    bool owned=false;
+    try {
+        if (!AddAction(recorded)) return LocalAgentEdit::Error("conflict");
+        owned=true;
+        m_agentHistory=doc.AgentLifetime();
+        if (!recorded->Commit(this) || !doc.MatchesFrameBatchState(request.track,plan.after))
+            return LocalAgentEdit::Error("outcome_unknown");
+    } catch (CException *error) {
+        if (!owned) delete recorded;
+        error->Delete(); return LocalAgentEdit::Error("outcome_unknown");
+    } catch (...) {
+        if (!owned) delete recorded;
+        return LocalAgentEdit::Error("outcome_unknown");
+    }
+    return reply;
 }
 
 std::string CMainFrame::AgentCellBatchRequest(const LocalAgentCellBatch::Request &request, CFamiTrackerDoc &doc)

@@ -131,6 +131,7 @@ public:
 
 	bool CancelDragging();
 	void CancelSelection();
+	void ClampFrameBatch(unsigned Count);
 
 	bool IsOverHeader(const CPoint &point) const;
 	bool IsOverPattern(const CPoint &point) const;

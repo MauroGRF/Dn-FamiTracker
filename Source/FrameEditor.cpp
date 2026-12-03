@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include "stdafx.h"
+#include "LocalAgentFrameBatchSelection.h"
 #include "FamiTracker.h"
 #include "FamiTrackerDoc.h"
 #include "FamiTrackerView.h"
@@ -1505,6 +1506,19 @@ void CFrameEditor::OnSize(UINT nType, int cx, int cy)
 	// Delete the back buffer
 	m_bmpBack.DeleteObject();
 	m_dcBack.DeleteDC();
+}
+
+void CFrameEditor::ClampFrameBatch(unsigned Count)
+{
+	if (LocalAgentFrameBatch::UnsafeSelection(m_selection.GetFrameStart(),m_selection.GetFrameEnd(),Count)) {
+		CancelSelection();
+		m_selection.m_cpStart.m_iFrame=m_selection.m_cpEnd.m_iFrame=
+			LocalAgentFrameBatch::SafeFrame(static_cast<int>(m_pView->GetSelectedFrame()),Count);
+	}
+	if (m_iDragRow<0 || static_cast<unsigned>(m_iDragRow)>=Count) { m_iDragRow=0; m_bStartDrag=false; }
+	// The input-only extra row must never survive a structural count change.
+	m_bLastRow=false;
+	InvalidateFrameData();
 }
 
 void CFrameEditor::CancelSelection()

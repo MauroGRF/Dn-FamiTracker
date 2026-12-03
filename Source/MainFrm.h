@@ -32,6 +32,7 @@
 #include "PatternData.h"
 #include "LocalAgentEdit.h"
 #include "LocalAgentCellBatch.h"
+#include "LocalAgentFrameBatch.h"
 #include "LocalAgentFramePattern.h"
 #include "LocalAgentFrameInsertion.h"
 
@@ -118,6 +119,8 @@ public:
 	bool	AgentHistoryStale() const;
 	std::string AgentPitchRequest(const LocalAgentEdit::Request &request, CFamiTrackerDoc &doc);
 	std::string AgentCellBatchRequest(const LocalAgentCellBatch::Request &request, CFamiTrackerDoc &doc);
+	std::string AgentFrameBatchRequest(const LocalAgentFrameBatch::Request &request, CFamiTrackerDoc &doc);
+	void ClampAgentFrameSelection(unsigned Track, unsigned Count);
 	std::string AgentFramePatternRequest(const LocalAgentFramePattern::Request &request, CFamiTrackerDoc &doc);
 	std::string AgentFrameInsertionRequest(const LocalAgentFrameInsertion::Request &request, CFamiTrackerDoc &doc);
 

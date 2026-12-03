@@ -19,6 +19,7 @@
 */
 
 #include "stdafx.h"
+#include "LocalAgentFrameBatchSelection.h"
 #include "DPI.h"
 
 #include <algorithm>
@@ -2557,6 +2558,15 @@ int CPatternEditor::RowToLine(int Row) const
 }
 
 // Cursor movement
+
+void CPatternEditor::ClampFrameBatch(unsigned Count)
+{
+	m_cpCursorPos.m_iFrame=LocalAgentFrameBatch::SafeFrame(m_cpCursorPos.m_iFrame,Count);
+	if (LocalAgentFrameBatch::UnsafeSelection(m_selection.GetFrameStart(),m_selection.GetFrameEnd(),Count))
+		CancelSelection();
+	InvalidateCursor();
+	InvalidatePatternData();
+}
 
 void CPatternEditor::CancelSelection()
 {

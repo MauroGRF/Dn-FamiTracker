@@ -48,13 +48,13 @@ constexpr size_t MaxRequest = 256;
 constexpr size_t MaxReply = 2048;
 // Recognition only grants a bounded transport budget, never authentication.
 // The complete prefix fits below the legacy cap even with a 128-byte token.
-bool BatchPrefix(const std::string &input)
+bool BatchPrefix(const std::string &input, const char *verb = "set_cells ")
 {
 	const auto tab = input.find('\t');
 	if (tab < 32 || tab > 128) return false;
 	for (size_t i = 0; i < tab; ++i)
 		if (LocalAgentEdit::Hex(input[i]) < 0) return false;
-	return input.compare(tab + 1, 10, "set_cells ") == 0;
+	return input.compare(tab + 1, std::strlen(verb), verb) == 0;
 }
 
 std::string Error(const char *code)
@@ -172,7 +172,7 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 	if (Clock::now() >= s.deadline) { s.CloseClient(); return; }
 	if (s.output.empty()) {
 		char buffer[8192];
-		const size_t chunk = BatchPrefix(s.input) ? sizeof(buffer) : MaxRequest + 1;
+		const size_t chunk = (BatchPrefix(s.input) || BatchPrefix(s.input,"edit_frames ")) ? sizeof(buffer) : MaxRequest + 1;
 		int count = recv(s.client, buffer, static_cast<int>(chunk), 0);
 		if (count == 0) { s.CloseClient(); return; }
 		if (count < 0) {
@@ -181,8 +181,11 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 		}
 		try { s.input.append(buffer, static_cast<size_t>(count)); }
 		catch (const std::bad_alloc &) { s.CloseClient(); return; }
-		const bool batch = BatchPrefix(s.input);
-		if (s.input.size() > (batch ? LocalAgentCellBatch::RequestCap : MaxRequest)) s.output = Error("too_large");
+		const bool frameBatch = BatchPrefix(s.input,"edit_frames ");
+		const bool batch = BatchPrefix(s.input) || frameBatch;
+		const auto requestLimit = frameBatch ? LocalAgentFrameBatch::RequestCap :
+			batch ? LocalAgentCellBatch::RequestCap : MaxRequest;
+		if (s.input.size() > requestLimit) s.output = Error("too_large");
 		else if (s.input.find('\n') != std::string::npos) {
 			auto tab = s.input.find('\t');
 			if (s.input.back() != '\n' || s.input.find('\n') != s.input.size() - 1 ||
@@ -205,20 +208,24 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 						const char *error = command == "status" ? nullptr : LocalAgentInspection::Parse(command, request);
 						request.edit.allowWrite = s.allowWrite;
 						request.batch.allowWrite = s.allowWrite;
+						request.frames.allowWrite = s.allowWrite;
 						request.framePattern.allowWrite = s.allowWrite;
 						request.insertion.allowWrite = s.allowWrite;
 						if (error) s.output = LocalAgentInspection::Error(error);
 						else if (command == "status") s.output = snapshot();
 						else { dispatched = true; s.output = inspect ? inspect(request) : LocalAgentInspection::Error("not_loaded"); }
-						const size_t replyLimit = !error && request.kind == LocalAgentInspection::Kind::SetCells ? LocalAgentCellBatch::ReplyCap :
+						const bool structural = !error && (request.kind == LocalAgentInspection::Kind::EditFrames || request.kind == LocalAgentInspection::Kind::FrameContext);
+						const size_t replyLimit = structural ? LocalAgentFrameBatch::ReplyCap :
+							!error && request.kind == LocalAgentInspection::Kind::SetCells ? LocalAgentCellBatch::ReplyCap :
 							!error && request.kind == LocalAgentInspection::Kind::FrameMatrix ? 32768 : MaxReply;
 						if (s.output.empty() || s.output.size() >= replyLimit ||
 							s.output.find_first_of("\r\n") != std::string::npos)
-							s.output = "{\"ok\":false,\"error\":\"snapshot_failed\"}";
+							s.output = frameBatch && dispatched ? LocalAgentInspection::Error("outcome_unknown") :
+								LocalAgentInspection::Error("snapshot_failed");
 						s.output += '\n';
 						}
 					} catch (...) {
-						if (!batch) throw; // Do not change legacy callback behavior.
+						if (!batch && !BatchPrefix(s.input,"frame_context ")) throw; // Legacy callback behavior is unchanged.
 						try { s.output = Error(dispatched ? "outcome_unknown" : "allocation_failed"); }
 						catch (...) { s.CloseClient(); return; } // Even an error may exhaust memory.
 					}

@@ -85,6 +85,7 @@ public:
 	bool IsSelecting() const;		// // //
 	void SetSelection(const CFrameSelection &Sel);		// // //
 	void CancelSelection();
+	void ClampFrameBatch(unsigned Count);
 
 	bool IsClipboardAvailable() const;
 	bool IsCopyValid(COleDataObject* pDataObject) const;

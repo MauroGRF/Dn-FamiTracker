@@ -765,6 +765,10 @@
     <ClInclude Include="Source\LocalAgentFrameInsertionAction.h" />
     <ClInclude Include="Source\LocalAgentCellBatch.h" />
     <ClInclude Include="Source\LocalAgentCellBatchAction.h" />
+    <ClInclude Include="Source\LocalAgentFrameBatch.h" />
+    <ClInclude Include="Source\LocalAgentFrameBatchAction.h" />
+    <ClInclude Include="Source\LocalAgentFrameBatchSelection.h" />
+    <ClInclude Include="Source\FrameBatchStorage.h" />
     <ClInclude Include="Source\FamiTracker.h" />
     <ClInclude Include="Source\FamiTrackerDoc.h" />
     <ClInclude Include="Source\FamiTrackerTypes.h" />

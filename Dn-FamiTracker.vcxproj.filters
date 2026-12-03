@@ -788,6 +788,18 @@
     <ClInclude Include="Source\LocalAgentCellBatchAction.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Source\LocalAgentFrameBatch.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\LocalAgentFrameBatchAction.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\LocalAgentFrameBatchSelection.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\FrameBatchStorage.h">
+      <Filter>Header Files\Document Data Type Headers</Filter>
+    </ClInclude>
     <ClInclude Include="Source\LocalAgentFramePatternAction.h">
       <Filter>Header Files</Filter>
     </ClInclude>
