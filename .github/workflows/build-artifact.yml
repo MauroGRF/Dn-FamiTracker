@@ -6,6 +6,60 @@ env:
   # Fix cc65 segfault on 64-bit LLP64 Windows builds #1694
   cc65_ref: 2f4e2a34c32c679e4325652e461acce7f615a22e
 jobs:
+  portable-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.14"
+    - name: Prepare isolated official SDK environment
+      run: |
+        command -v g++
+        python -m venv artifacts/mcp-venv
+        artifacts/mcp-venv/bin/python -m pip install -r tools/requirements-mcp.txt
+        mkdir -p artifacts/mcp-frame-batches/verification
+    - name: Full portable unittest suite (one invocation)
+      id: suite
+      run: |
+        set +e
+        artifacts/mcp-venv/bin/python -u -m unittest discover -s tests -v \
+          > >(tee artifacts/mcp-frame-batches/verification/unittest.stdout.log) \
+          2> >(tee artifacts/mcp-frame-batches/verification/unittest.stderr.log >&2)
+        status=$?
+        wait
+        printf '%s\n' "$status" > artifacts/mcp-frame-batches/verification/unittest.exit-code.txt
+        exit "$status"
+    - name: Old 18-command differential (one invocation, after suite ends)
+      if: ${{ !cancelled() && steps.suite.outcome != 'skipped' }}
+      run: |
+        set +e
+        artifacts/mcp-venv/bin/python -u tools/verification/frame_batch_compat.py \
+          --evidence-json artifacts/mcp-frame-batches/verification/compatibility.json \
+          > >(tee artifacts/mcp-frame-batches/verification/compatibility.stdout.log) \
+          2> >(tee artifacts/mcp-frame-batches/verification/compatibility.stderr.log >&2)
+        status=$?
+        wait
+        printf '%s\n' "$status" > artifacts/mcp-frame-batches/verification/compatibility.exit-code.txt
+        exit "$status"
+    - name: Upload portable verification evidence, including failures
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: mcp-frame-batches-verification_${{ github.run_id }}
+        path: artifacts/mcp-frame-batches/verification/
+        if-no-files-found: warn
   build-cc65:
     runs-on: windows-2022
     steps:
