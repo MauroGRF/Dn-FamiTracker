@@ -5730,6 +5730,48 @@ void CFamiTrackerDoc::MakeKraid()			// // // Easter Egg
 	delete kraidRow, kraidSeq;
 }
 
+FrameBatch::State CFamiTrackerDoc::CaptureFrameBatch(unsigned Track) const
+{
+    FrameBatch::State state;
+    if (Track>=GetTrackCount() || !m_pTracks[Track]) throw std::invalid_argument("batch track");
+    m_pTracks[Track]->CaptureFrameTable(state);
+    for (unsigned c=0;c<static_cast<unsigned>(GetChannelCount());++c)
+        for (unsigned p=0;p<MAX_PATTERN;++p)
+            if (IsPatternEmpty(Track,c,p)) state.empty[c][p/8]|=static_cast<unsigned char>(1U<<(p%8));
+    state.bookmarks=m_pBookmarkManager->GetCollection(Track)->SnapshotFrameBatch();
+    return state;
+}
+
+bool CFamiTrackerDoc::MatchesFrameBatchState(unsigned Track,const FrameBatch::State &state) const noexcept
+{
+    if (Track>=GetTrackCount() || !m_pTracks[Track] || !m_pTracks[Track]->MatchesFrameTable(state) ||
+            !m_pBookmarkManager->GetCollection(Track)->MatchesFrameBatch(state.bookmarks)) return false;
+    for (unsigned c=0;c<static_cast<unsigned>(GetChannelCount());++c)
+        for (unsigned p=0;p<MAX_PATTERN;++p)
+            if (IsPatternEmpty(Track,c,p)!=static_cast<bool>(state.empty[c][p/8]&(1U<<(p%8)))) return false;
+    return true;
+}
+
+CFamiTrackerDoc::FrameBatchStorage CFamiTrackerDoc::PrepareFrameBatchStorage(unsigned Track,
+        const FrameBatch::State &before,const FrameBatch::State &after) const
+{
+    if (!MatchesFrameBatchState(Track,before)) throw std::invalid_argument("batch baseline");
+    FrameBatchStorage storage;
+    storage.baseline=before; storage.alternate=after.physical; storage.frames=after.frames;
+    storage.bookmarks=CBookmarkCollection::PrepareFrameBatch(after.bookmarks);
+    return storage;
+}
+
+bool CFamiTrackerDoc::ExchangeFrameBatchStorage(unsigned Track,FrameBatchStorage &storage) noexcept
+{
+    if (Track>=GetTrackCount() || !m_pTracks[Track]) return false;
+    auto *collection=m_pBookmarkManager->GetCollection(Track);
+    if (!collection) return false;
+    m_pTracks[Track]->ExchangeFrameTable(storage.alternate,storage.frames);
+    collection->ExchangeFrameBatch(storage.bookmarks);
+    return true;
+}
+
 // Called only under the existing UI-thread document mutex. Resolve the current
 // track each time; history does not retain a potentially replaced track pointer.
 CFamiTrackerDoc::CellBatchStorage CFamiTrackerDoc::PrepareCellBatchStorage(unsigned int Track,

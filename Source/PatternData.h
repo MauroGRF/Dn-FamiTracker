@@ -23,6 +23,7 @@
 
 #include "PatternNote.h"		// // //
 #include "PatternBatchStorage.h"
+#include "FrameBatchStorage.h"
 
 // // // Highlight settings
 struct stHighlight {
@@ -72,6 +73,25 @@ public:
 	}
 	bool ExchangeCellBatchStorage(CellBatchStorage &batch) noexcept {
 		return batch.Exchange(m_pPatternData);
+	}
+
+	// Raw structural seams: do not transform bookmarks, allocate notes or set flags.
+	void CaptureFrameTable(FrameBatch::State &state) const noexcept {
+		state.frames = m_iFrameCount;
+		for (unsigned f=0; f<MAX_FRAMES; ++f)
+			for (unsigned c=0; c<MAX_CHANNELS; ++c) state.physical[f][c]=m_iFrameList[f][c];
+	}
+	bool MatchesFrameTable(const FrameBatch::State &state) const noexcept {
+		if (state.frames!=m_iFrameCount) return false;
+		for (unsigned f=0; f<MAX_FRAMES; ++f)
+			for (unsigned c=0; c<MAX_CHANNELS; ++c)
+				if (state.physical[f][c]!=m_iFrameList[f][c]) return false;
+		return true;
+	}
+	void ExchangeFrameTable(FrameBatch::Table &table, unsigned &frames) noexcept {
+		for (unsigned f=0; f<MAX_FRAMES; ++f)
+			for (unsigned c=0; c<MAX_CHANNELS; ++c) std::swap(table[f][c],m_iFrameList[f][c]);
+		std::swap(frames,m_iFrameCount);
 	}
 
 	CString GetTitle() const;

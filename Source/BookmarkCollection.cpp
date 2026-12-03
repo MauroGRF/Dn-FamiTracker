@@ -32,6 +32,41 @@ CBookmarkCollection::CBookmarkCollection()
 {
 }
 
+std::vector<FrameBatch::Bookmark> CBookmarkCollection::SnapshotFrameBatch() const
+{
+	std::vector<FrameBatch::Bookmark> result;
+	result.reserve(m_pBookmark.size());
+	for (const auto &p : m_pBookmark)
+		result.push_back({p->m_iFrame,p->m_iRow,
+			{p->m_Highlight.First,p->m_Highlight.Second,p->m_Highlight.Offset},p->m_bPersist,p->m_sName});
+	return result;
+}
+
+bool CBookmarkCollection::MatchesFrameBatch(const std::vector<FrameBatch::Bookmark> &marks) const noexcept
+{
+	if (marks.size()!=m_pBookmark.size()) return false;
+	for (std::size_t i=0;i<marks.size();++i) {
+		const auto &a=marks[i]; const auto &b=*m_pBookmark[i];
+		if (a.frame!=b.m_iFrame || a.row!=b.m_iRow || a.highlight[0]!=b.m_Highlight.First ||
+			a.highlight[1]!=b.m_Highlight.Second || a.highlight[2]!=b.m_Highlight.Offset ||
+			a.persist!=b.m_bPersist || a.name!=b.m_sName) return false;
+	}
+	return true;
+}
+
+CBookmarkCollection::Contents CBookmarkCollection::PrepareFrameBatch(const std::vector<FrameBatch::Bookmark> &marks)
+{
+	Contents result;
+	result.reserve(marks.size());
+	for (const auto &mark:marks) {
+		auto p=std::make_unique<CBookmark>(mark.frame,mark.row);
+		p->m_Highlight={mark.highlight[0],mark.highlight[1],mark.highlight[2]};
+		p->m_bPersist=mark.persist; p->m_sName=mark.name;
+		result.push_back(std::move(p));
+	}
+	return result;
+}
+
 unsigned CBookmarkCollection::GetCount() const
 {
 	return static_cast<unsigned>(m_pBookmark.size());

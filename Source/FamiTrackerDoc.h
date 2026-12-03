@@ -95,6 +95,7 @@ struct stJSONOptionalData {
 #include "OldSequence.h"		// // //
 #include "Groove.h"		// // //
 #include "Bookmark.h"		// // //
+#include "BookmarkCollection.h"
 
 #include "PatternEditorTypes.h"		// // //
 // #include "FrameEditorTypes.h"		// // //
@@ -203,6 +204,12 @@ public:
 	void			SetDataAtPattern(unsigned int Track, unsigned int Pattern, unsigned int Channel, unsigned int Row, const stChanNote *pData);
 	void			GetDataAtPattern(unsigned int Track, unsigned int Pattern, unsigned int Channel, unsigned int Row, stChanNote *pData) const;
 	bool ReadPatternNote(unsigned int Track, unsigned int Pattern, unsigned int Channel, unsigned int Row, stChanNote *pData) const;
+	using FrameBatchStorage = FrameBatch::Storage<CBookmarkCollection::Contents>;
+	FrameBatch::State CaptureFrameBatch(unsigned Track) const;
+	bool MatchesFrameBatchState(unsigned Track, const FrameBatch::State &state) const noexcept;
+	FrameBatchStorage PrepareFrameBatchStorage(unsigned Track, const FrameBatch::State &before, const FrameBatch::State &after) const;
+	bool ExchangeFrameBatchStorage(unsigned Track, FrameBatchStorage &storage) noexcept;
+
 	using CellBatchStorage = CPatternData::CellBatchStorage;
 	CellBatchStorage PrepareCellBatchStorage(unsigned int Track, const std::vector<CellBatchStorage::Cell> &cells) const;
 	bool MatchesCellBatchStorage(unsigned int Track, const CellBatchStorage &batch) const;

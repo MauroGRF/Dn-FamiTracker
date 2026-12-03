@@ -19,6 +19,8 @@
 */
 
 #pragma once
+#include "FrameBatchStorage.h"
+#include <memory>
 
 
 class CBookmark;
@@ -31,6 +33,11 @@ class CBookmarkCollection
 public:
 	/*!	\brief Constructor of the bookmark collection. */
 	CBookmarkCollection();
+	using Contents = std::vector<std::unique_ptr<CBookmark>>;
+	std::vector<FrameBatch::Bookmark> SnapshotFrameBatch() const;
+	bool MatchesFrameBatch(const std::vector<FrameBatch::Bookmark> &marks) const noexcept;
+	static Contents PrepareFrameBatch(const std::vector<FrameBatch::Bookmark> &marks);
+	void ExchangeFrameBatch(Contents &marks) noexcept { m_pBookmark.swap(marks); }
 	
 	/*!	\brief Gets the number of bookmarks in the collection.
 		\return The number of bookmarks stored.
