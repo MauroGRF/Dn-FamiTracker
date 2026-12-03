@@ -54,7 +54,7 @@ class PitchMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_without_config_and_strict_schemas_annotations(self):
         async with self.session(None, None) as client:
             tools = {t.name: t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
-            self.assertEqual(len(tools), 18)
+            self.assertEqual(len(tools), 20)
             for name in ('dnft_edit_context', 'dnft_set_pitch'):
                 self.assertIn(name, tools)
                 write = name == 'dnft_set_pitch'
@@ -275,7 +275,7 @@ class PitchMCPTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             config = Path(directory)/'bridge.json'
             async with self.session(None,None,config) as client:
-                self.assertEqual(len((await client.list_tools()).tools),18)
+                self.assertEqual(len((await client.list_tools()).tools),20)
                 result = await client.call_tool('dnft_set_pitch',args)
                 self.assertTrue(result.is_error)
                 self.assertIn('not sent',result.content[0].text)

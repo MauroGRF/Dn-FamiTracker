@@ -106,7 +106,7 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
             await self.error(client, dict(track=0, frame=0), UPDATED)
             self.assertEqual(requests, ['frame_matrix 0 0 0 256 0000000\n'])
             tools = {t.name: t for t in (await client.list_tools()).tools}
-            self.assertEqual(len(tools), 18)
+            self.assertEqual(len(tools), 20)
             schema = tools['dnft_frame_matrix'].input_schema
             self.assertEqual(set(schema['required']), {'track', 'frame'})
             self.assertEqual(set(schema['properties']), {'track', 'frame', 'row_start', 'row_end', 'channels', 'format'})

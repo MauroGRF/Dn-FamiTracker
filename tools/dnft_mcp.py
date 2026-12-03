@@ -28,6 +28,7 @@ import dnft_mcp_matrix as matrix
 import dnft_mcp_frame as frame
 import dnft_mcp_insertion as insertion
 import dnft_mcp_batch as batch
+import dnft_mcp_frame_batch as frame_batch
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -83,6 +84,11 @@ class ReadOnlyMCPServer(MCPServer):
                 batch.arguments('set_cells', arguments)
             except (ValueError, KeyError, TypeError, OverflowError):
                 raise ToolError(batch.INVALID) from None
+        if name in ('dnft_frame_context', 'dnft_edit_frames'):
+            try:
+                frame_batch.arguments('frame_context' if name == 'dnft_frame_context' else 'edit_frames', arguments)
+            except (ValueError, KeyError, TypeError, OverflowError):
+                raise ToolError(frame_batch.INVALID) from None
         return await super().call_tool(name, arguments, context)
 
 
@@ -93,6 +99,8 @@ READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
 
 def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     """Use the existing bounded probe; never expose raw diagnostics or extra fields."""
+    if command in ('frame_context', 'edit_frames'):
+        return query_frame_batch(command, parameters)
     positional = []
     is_pitch = command in pitch.TOOL_OPERATIONS.values()
     is_batch = command == 'set_cells'
@@ -239,6 +247,50 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
     if data["selected_track"] >= data["track_count"] or data["channel_count"] < 1:
         raise ToolError(UNAVAILABLE)
     return clean
+
+
+def query_frame_batch(command, parameters):
+    """One probe invocation, no implicit reads and no recovery writes."""
+    writing = command == 'edit_frames'
+    unavailable = frame_batch.UNKNOWN if writing else UNAVAILABLE
+    try:
+        validated = frame_batch.arguments(command, parameters)
+    except (ValueError, KeyError, TypeError, OverflowError):
+        raise ToolError(frame_batch.INVALID) from None
+    env = None
+    if CONFIG is not None:
+        try:
+            env = bridge_environment(load_config(CONFIG), os.environ)
+        except ConfigError as error:
+            raise ToolError(('Frame batch not sent. ' if writing else '') + str(error)) from None
+    try:
+        result = subprocess.run([sys.executable, str(PROBE), command,
+                                 *([] if writing else map(str, validated))],
+                                capture_output=True, text=True, timeout=4, check=False, env=env,
+                                **({'input': validated} if writing else {}))
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        raise ToolError(unavailable) from None
+    if result.returncode == 2:
+        raise ToolError(('Frame batch not sent. ' if writing else '') +
+                        'Set a valid DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in the MCP server environment.')
+    try:
+        raw = result.stdout
+        if len(raw.encode('ascii')) > frame_batch.LIMIT or '\r' in raw or not raw.endswith('\n') or raw.count('\n') != 1:
+            raise ValueError('framing')
+        data = pitch.decode_reply(raw)
+        if type(data) is not dict:
+            raise ValueError('root object')
+        if result.returncode != 0 or data.get('ok') is not True:
+            if writing:
+                raise ToolError(frame_batch.rejection(data))
+            if data.keys() != {'ok','error'} or data['ok'] is not False or type(data['error']) is not str:
+                raise ValueError('error envelope')
+            if data['error'] == 'unknown_command':
+                raise ToolError('Frame context requires an updated tracker; no legacy fallback.')
+            raise ToolError(ERRORS.get(data['error'], UNAVAILABLE))
+        return frame_batch.clean_reply(command, parameters, data)
+    except (ValueError, TypeError, KeyError, UnicodeError, RecursionError, OverflowError):
+        raise ToolError(unavailable) from None
 
 
 @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True,
@@ -490,6 +542,73 @@ def dnft_set_cells(track: Slot, document_id: DocumentID,
     Requires an updated tracker, no loop/fallback. Windows runtime proof deferred.
     """
     return query_bridge('set_cells', track=track, document_id=document_id, cells=cells)
+
+
+@with_config(ConfigDict(extra='forbid', strict=True))
+class SetReference(TypedDict):
+    op: Literal['set_reference']
+    frame: ByteIndex
+    channel: Channel
+    pattern: ByteIndex
+
+
+@with_config(ConfigDict(extra='forbid', strict=True))
+class InsertAfter(TypedDict):
+    op: Literal['insert_after']
+    frame: ByteIndex
+
+
+@with_config(ConfigDict(extra='forbid', strict=True))
+class DeleteFrame(TypedDict):
+    op: Literal['delete']
+    frame: ByteIndex
+
+
+# Functional TypedDict preserves the public Python-keyword field "from".
+MoveFrame = with_config(ConfigDict(extra='forbid', strict=True))(
+    TypedDict('MoveFrame', {'op': Literal['move'], 'from': ByteIndex, 'to': ByteIndex}))
+
+
+@with_config(ConfigDict(extra='forbid', strict=True))
+class ReorderFrames(TypedDict):
+    op: Literal['reorder']
+    order: Annotated[list[ByteIndex], Field(min_length=1, max_length=256)]
+
+
+FrameOperation = Annotated[SetReference | InsertAfter | DeleteFrame | MoveFrame | ReorderFrames,
+                           Field(discriminator='op')]
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_frame_context(track: Slot) -> dict[str, object]:
+    """Read complete structural context, physical table, empty-pattern bitmaps and lossless bookmarks.
+
+    Explicit track; no notes or implicit paging. Snapshot is not a reservation.
+    Raw order plus decoded patterns; startup write capability is informational.
+    Requires updated tracker; no fallback or retry. Application runtime proof deferred.
+    """
+    return query_bridge('frame_context', track=track)
+
+
+@server.tool(annotations=CELL_WRITE)
+def dnft_edit_frames(track: Slot, document_id: DocumentID,
+                     expected_order: Annotated[list[Annotated[list[ByteIndex], Field(min_length=1, max_length=28)]],
+                                               Field(min_length=1, max_length=256)],
+                     operations: Annotated[list[FrameOperation], Field(min_length=1, max_length=256)]) -> dict[str, object]:
+    """Apply 1..256 sequential structural operations atomically with one native Undo.
+
+    Supply complete active-channel before-order from explicit frame context.
+    set_reference changes one reference; insert_after chooses lowest unused empty
+    pattern per active channel without touching notes; delete removes one frame;
+    move uses FINAL destination index; reorder is a complete current-index bijection.
+    All intermediate counts 1..256. Strict exact tagged objects; no coercion.
+    Startup permission and full before guard required even for no-op. Preserves
+    hidden physical columns/bookmarks. SDK independently verifies full native reply.
+    No implicit reads, cloning, scalar fallback or resend. Unknown outcome: re-read
+    context and inspect native history, never retry automatically. Updated tracker required.
+    """
+    return query_bridge('edit_frames', track=track, document_id=document_id,
+                        expected_order=expected_order, operations=operations)
 
 
 if __name__ == "__main__":

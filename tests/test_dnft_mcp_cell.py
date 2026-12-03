@@ -240,7 +240,7 @@ class CellMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_nested_schema_and_enum_maintenance(self):
         async with self.session(None,None) as client:
             tools = {t.name:t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
-            self.assertEqual(len(tools),18)
+            self.assertEqual(len(tools),20)
             tool = tools['dnft_set_cell']
             self.assertEqual(tool['annotations'],dict(title=None,readOnlyHint=False,destructiveHint=True,idempotentHint=False,openWorldHint=False))
             schema = tool['inputSchema']
