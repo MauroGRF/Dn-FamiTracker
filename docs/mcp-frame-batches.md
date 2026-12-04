@@ -153,7 +153,7 @@ The initial authorized publication/workflow budget was consumed. The human autho
 
 All three failures from the initial run are included in this successful complete suite. No protocol caps/deadlines, production launcher default or authentication rules were relaxed. The original failed evidence and candidate remain unchanged.
 
-Artifact `15736090760`, `Dn-FamiTracker_Dn0.5.3.0-160-g8388aaf6_47131740563_x64_Release`, was downloaded once. The local executable is `artifacts/mcp-frame-batches/8388aaf6/candidate/app/Dn-FamiTracker.exe`: **5,444,096 bytes**, AMD64 PE32+, SHA256 `07667713be3abeb22dc3d83bdb7641ea1d6e92b70a4b1e04220caaf57fbb1b8b`. ZIP SHA256 is `c9de9d0cb78aef9542f4ce120f81b670a1778d69f18d8677cbc8eebb92bcd137`; 7z SHA256 is `8eccdae204b3d88894f3bea9a7129be796f9bafa272d749cdc9bcbdabc8da3db`. Parent and independent checks bind the run/head/artifact/digest and validate archive paths/CRC, 14 extracted files (65,088,235 total uncompressed bytes) and the PE image. Independent `7z t` and all 14 streamed-member comparisons passed. Portable evidence ZIP members also match their retained files. The candidate manifest is approved **only for Windows-build, portable-behavior and delivery-integrity scope**; actual application/runtime validation is explicitly false.
+Artifact `15736090760`, `Dn-FamiTracker_Dn0.5.3.0-160-g8388aaf6_47131740563_x64_Release`, was downloaded once. The local executable is `artifacts/mcp-frame-batches/8388aaf6/candidate/app/Dn-FamiTracker.exe`: **5,444,096 bytes**, AMD64 PE32+, SHA256 `07667713be3abeb22dc3d83bdb7641ea1d6e92b70a4b1e04220caaf57fbb1b8b`. ZIP SHA256 is `c9de9d0cb78aef9542f4ce120f81b670a1778d69f18d8677cbc8eebb92bcd137`; 7z SHA256 is `8eccdae204b3d88894f3bea9a7129be796f9bafa272d749cdc9bcbdabc8da3db`. Parent and independent checks bind the run/head/artifact/digest and validate archive paths/CRC, 14 extracted files (65,088,235 total uncompressed bytes) and the PE image. Independent `7z t` and all 14 streamed-member comparisons passed. Portable evidence ZIP members also match their retained files. At artifact-validation completion, the candidate manifest was approved **only for Windows-build, portable-behavior and delivery-integrity scope**, with application/runtime validation explicitly false. The later, separately authorized limited live acceptance is recorded below; it does not establish comprehensive GUI/runtime coverage.
 
 The independent reviewer initially encountered a listing-parser error (`Folder` versus directory `Attributes = D`); after diagnosing that representation, its corrected remaining validation and all archive checks exited 0. This was a verifier-script issue, not a candidate or CI failure. No tests or compilers were rerun locally.
 
@@ -168,7 +168,37 @@ After explicit authorization to update the existing pair, both entries in `/home
 
 The installed entries already match their generic repository templates; changing `tools/open_tracker_readonly.py` updates both without rewriting their bytes, ownership or executable mode. Verified backups are in local `artifacts/mcp-frame-batches/8388aaf6/desktop-backup/`. The helper retains `load_config(create=False)` and the existing desktop/Wine environment; it does not create or alter private configuration. Its help names the new candidate. Six lightweight checks intercept configuration loading and `os.execvpe`, never invoking Wine/the tracker; the new-target expectations were observed RED then GREEN. Independent final shortcut verification passed: installed-file type/owner/mode/hash and backup equality, exact template/argv/path binding, candidate identity and the two-literal helper diff were checked without running the application. Read-only and Editing permissions remain distinct.
 
-Retargeting does not upgrade a running window. Preserve wanted work and close any old window normally before opening the desired shortcut yourself. No application was opened, closed, saved or controlled by this update; actual frame-batch live acceptance remains outstanding.
+Retargeting does not upgrade a running window. Preserve wanted work and close any old window normally before opening the desired shortcut yourself. No application was opened, closed, saved or controlled by the shortcut update. The human subsequently opened Editing and authorized the separate live acceptance below.
+
+## Limited live acceptance: one batch and native history
+
+The human opened the Editing shortcut and authorized testing the current document (`11ad4196e9e00442aafc6f569c202378`). Parent checks passed for **one six-operation batch → one native Undo → one Redo → final Undo**. Independent final evidence review passed: **19/19 artifact hashes/lengths and 21/21 named model, equality and provenance checks**, using four offline read-only commands (all exit 0), without re-exercising the application. The record is `odd/tasks/mcp-frame-live.md` (three tasks); local full snapshots and retained failures are under `artifacts/mcp-frame-batches/8388aaf6/live-11ad4196e9e00442aafc6f569c202378/`.
+
+Baseline: seven tracks; selected track 0 has six channels, one frame and 256 rows. Capture included seven complete structural contexts and all **1,536 raw cells** of its original frame. Empty-pattern bitmaps showed pattern 0 nonempty and patterns 1–255 empty in each channel. Bookmarks were empty. Every initial physical reference byte was zero.
+
+A single `dnft_edit_frames` request executed:
+
+1. Insert after frame 0, creating temporary B with pattern 1 in every channel.
+2. Insert after frame 1, creating temporary C with pattern 2 in every channel.
+3. Set B's channel 0 reference to pattern 0.
+4. Move C to index 0: C, A, B.
+5. Reorder `[2,0,1]`: B, C, A.
+6. Delete index 1 (temporary C): B, A; original A is retained.
+
+Expected final matrix: `[[0,1,1,1,1,1],[0,0,0,0,0,0]]`. The full physical table matched a model saved **before dispatch**: only byte offsets 1–5 became 1; all other 7,163 bytes stayed zero. The reply's complete before/after states, empty bitmaps and empty bookmarks matched. The other six structural contexts were unchanged. The original frame's raw cells were identical after the batch.
+
+| Phase | Observed state |
+|---|---|
+| Batch | Two frames, modified=true; full expected physical state; original 1,536 cells unchanged. |
+| Single human Undo | One frame, modified=false; seven complete contexts, status and original 1,536 cells exactly equal baseline. |
+| Single human Redo | Two frames, modified=true; seven contexts, status and all 3,072 cells of both frames exactly equal the captured post-batch state. |
+| Final human Undo | One frame, modified=false; seven complete contexts, status and original 1,536 cells exactly equal baseline. Twelve strictly sequential reads, zero errors. |
+
+Only **one MCP mutation** was sent. The human performed native history commands; the agent sent no keyboard events, Save, playback, note/instrument changes, private-configuration access or compensating mutation. Final original-cell SHA256: `323ad4b1df1eec030e0221424ea285d3caabed5bda8100a8306783069d39b075`.
+
+**Read failures remain part of the evidence:** two of 16 concurrent post-batch reads returned bridge-unavailable/invalid-reply errors; two fresh sequential diagnostic inspections succeeded. Later, despite sequential scheduling, one Redo page read returned document-busy. After explicit human retry authorization, that page and the remaining unattempted page succeeded. Neither failure proves a concurrency root cause. All subsequent tracker requests are strictly sequential; there were no mutation resends, timeout changes or retry loops. Multi-page reads are not globally atomic snapshots.
+
+**Coverage limits:** process-image identity was not independently inspected (candidate association follows the human's reported shortcut opening). No nonempty bookmark shifting/history veto, maximum-size batch, no-op/redo preservation, conflict rejection, inactive-selection UI behavior or readonly-startup negative test was exercised live. Raw notes in initially unreferenced patterns were not captured before mutation; their bitmaps stayed unchanged. This is bounded real-document history evidence, not comprehensive GUI acceptance. Agentic UI and in-app MCP settings remain deferred.
 
 ## Review path
 
