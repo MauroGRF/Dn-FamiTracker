@@ -1,0 +1,15 @@
+# Next native build: pending items
+Collects work deferred until the next native compilation (Windows CI build plus live Wine acceptance), so native changes share one build cycle. Not started; each item becomes its own feature document when authorized.
+Branch: to be decided when started. Delivery: one feature per item; they share only the build/CI cycle.
+
+## Specs
+S1. User (2026-12-14): "deja como pendiente para la siguiente compilacion el formateo de los canales". Channel-aware cell input: let agents write Noise as a value 0..15 instead of the raw note/octave encoding, validated natively against the channel type so a noise value sent to a pitched channel is rejected instead of being stored as a pitched note. The adapter alone cannot do this safely: it does not know channel types without an implicit read (see Log L2). Current mitigation: published channel guide and noise table (`tools/dnft_mcp_cell.py` `CHANNEL_GUIDE`).
+S2. User (2026-12-14): "junto con lo que sera el propio GUI agentico para prompts". An agentic prompt GUI inside the tracker. Scope, design and security model not yet specified; requires its own exploration and product decisions before implementation.
+
+## Tasks
+- T1 | S1 | not started | pending | Native channel-aware noise input + adapter field + tests + docs; build/CI/live acceptance.
+- T2 | S2 | not started | pending | Explore and specify the agentic prompt GUI before any implementation.
+
+## Log
+L1. User request verbatim: "commitea. y si, deja como pendiente para la siguiente compilacion el formateo de los canales, junto con lo que sera el propio GUI agentico para prompts, no se que te parezca."
+L2. 2026-12-14 context: an adapter-only `noise: 0-15` field was rejected because a value sent to a pulse channel would silently become a pitched note (D-2 for noise A). Safe options: implicit channel-type read (breaks "no implicit reads") or native validation (needs build). Guide-only text change shipped instead; full Python suite 315/315 OK.
