@@ -132,6 +132,24 @@ merging. Corrupt/unusual omitted bytes are preserved, not revalidated or repaire
 | Volume | 0..16, with 16 meaning empty |
 | Effect | Numeric raw ID less than `EF_COUNT`, then native `IsEffectCompatible` on the **merged ID/parameter pair** |
 
+### Channel guide published to agents
+
+Agents only see tool descriptions and server instructions, not this document.
+The adapter therefore publishes a channel guide (`tools/dnft_mcp_cell.py`
+`CHANNEL_GUIDE`) as MCP server instructions, and its Noise/Triangle part
+(`CELL_GUIDE`) at the end of the `dnft_set_cell` and `dnft_set_cells`
+descriptions. It changes no validation or protocol.
+
+Noise values as `dnft_frame_matrix` labels them, and the note/octave to write:
+
+| Noise | 0-# | 1-# | 2-# | 3-# | 4-# | 5-# | 6-# | 7-# | 8-# | 9-# | A-# | B-# | C-# | D-# | E-# | F-# |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| note/octave | 5/1 | 6/1 | 7/1 | 8/1 | 9/1 | 10/1 | 11/1 | 12/1 | 1/2 | 2/2 | 3/2 | 4/2 | 5/2 | 6/2 | 7/2 | 8/2 |
+
+Triangle volume: 0 silences and 1..15 all play at the same full level
+(`CTriangleChan::GetChannelVolume`). Values are accepted, as in the editor, but
+have no loudness steps. `dnft_set_pitch` rejects Noise as `inapplicable`.
+
 Unknown/non-tonal/non-noise/non-DPCM channel types reject explicitly selected
 notes, including special notes. DPCM does not require a sample map. No instrument
 is implicitly assigned when a note changes. Each effect partner may be omitted;

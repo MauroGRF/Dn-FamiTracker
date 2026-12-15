@@ -262,6 +262,20 @@ class CellMCPTests(unittest.IsolatedAsyncioTestCase):
         enum = source.split('enum effect_t : unsigned char {',1)[1].split('EF_COUNT',1)[0]
         self.assertEqual(len(re.findall(r'^\s*EF_\w+',enum,re.M)),45)
 
+    async def test_channel_guide_published_to_agents(self):
+        # Noise value v is stored as MIDI 16+v: octave=(16+v)//12, note=(16+v)%12+1.
+        table = ' '.join(f'{v:X}-#={(16+v)%12+1}/{(16+v)//12}' for v in range(16))
+        self.assertTrue(table.startswith('0-#=5/1 ') and table.endswith('F-#=8/2'))
+        async with self.session(None, None) as client:
+            instructions = (await client.initialize()).instructions or ''
+            tools = {t.name: t.description for t in (await client.list_tools()).tools}
+        for text in (instructions, tools['dnft_set_cell'], tools['dnft_set_cells']):
+            self.assertIn(table, text)
+            self.assertIn('Triangle volume: 0 silences; 1..15 all play at the same full level', text)
+        self.assertIn('dnft_set_pitch rejects Noise', instructions)
+        self.assertIn('Pulse', instructions)
+        self.assertIn('DPCM', instructions)
+
     def test_probe_strict_wire_and_exact_rejections(self):
         port = self.start()
         env = dict(os.environ,DNFT_BRIDGE_PORT=str(port),DNFT_BRIDGE_TOKEN=base.TOKEN)

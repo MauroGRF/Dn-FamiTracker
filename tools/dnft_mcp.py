@@ -92,7 +92,7 @@ class ReadOnlyMCPServer(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
-server = ReadOnlyMCPServer("Dn-FamiTracker", log_level="ERROR")
+server = ReadOnlyMCPServer("Dn-FamiTracker", instructions=cell.CHANNEL_GUIDE, log_level="ERROR")
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                             idempotent_hint=True, open_world_hint=False)
 
@@ -501,7 +501,13 @@ CELL_WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=True,
                              idempotent_hint=False, open_world_hint=False)
 
 
-@server.tool(annotations=CELL_WRITE)
+def cell_tool(function):
+    """Publish the shared Noise/Triangle guide in a cell-writing tool description."""
+    function.__doc__ = function.__doc__.rstrip() + '\n    ' + cell.CELL_GUIDE + '\n    '
+    return server.tool(annotations=CELL_WRITE)(function)
+
+
+@cell_tool
 def dnft_set_cell(track: Slot, channel: Channel, pattern: ByteIndex, row: ByteIndex,
                   document_id: DocumentID, expected_cell: ExpectedCell, changes: CellChanges) -> dict[str, object]:
     """Edit only one addressed cell; omitted fields and hidden effects are preserved.
@@ -512,6 +518,7 @@ def dnft_set_cell(track: Slot, channel: Channel, pattern: ByteIndex, row: ByteIn
     (16 clears), effects [{slot:0..3,id?:0..44,param?:0..255}] with unique slots.
     Notes: 0/0 empty, 13/0 release, 14/0 halt, 15/0..3 echo; 1..12/0..7 pitched.
     Native validates noise/DPCM, occupied instruments and merged effect compatibility.
+    Noise and Triangle value rules are listed at the end.
     Null, coercion, empty entries and extra fields rejected locally.
     No side effects outside this cell. No preview, force or automatic retry.
     Unknown outcome: re-read and inspect native history, never automatically retry.
@@ -529,7 +536,7 @@ class BatchCell(TypedDict):
     changes: CellChanges
 
 
-@server.tool(annotations=CELL_WRITE)
+@cell_tool
 def dnft_set_cells(track: Slot, document_id: DocumentID,
                    cells: Annotated[list[BatchCell], Field(min_length=1, max_length=512)]) -> dict[str, object]:
     """Edit 1..512 unique physical cells in one native transaction and one Undo.

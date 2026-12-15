@@ -4,6 +4,23 @@ import dnft_mcp_pitch as pitch
 # Source/FamiTrackerTypes.h effect_t: EF_NONE=0, 45 entries before EF_COUNT.
 # Keep this count/schema in sync; the public SDK test pins it to the native enum.
 EF_COUNT = 45
+# Noise value v is stored as pitched MIDI 16+v (Source/LocalAgentEdit.h ValidateCell,
+# Source/FamiTrackerTypes.h MIDI_NOTE): octave=(16+v)//12, note=(16+v)%12+1.
+NOISE_TABLE = ' '.join(f'{v:X}-#={(16 + v) % 12 + 1}/{(16 + v) // 12}' for v in range(16))
+CELL_GUIDE = (
+    'Noise: the note field holds a noise value 0-#..F-# (as dnft_frame_matrix shows it), '
+    'written as note/octave exactly from this table: ' + NOISE_TABLE + '. '
+    'Any other pitched note/octave on Noise is rejected out_of_range; volume 0..15 works normally. '
+    'Triangle volume: 0 silences; 1..15 all play at the same full level (no volume steps); '
+    'Triangle notes are ordinary pitched notes.')
+CHANNEL_GUIDE = (
+    'Channel guide for writing cells. Identify a channel by its id/chip from dnft_frame_matrix or '
+    'dnft_track_context before writing; 2A03 ids are 0 Pulse 1, 1 Pulse 2, 2 Triangle, 3 Noise, 4 DPCM. '
+    'Pulse: pitched notes; volume 0..15 is real loudness; duty comes from the instrument or the V effect. '
+    + CELL_GUIDE + ' dnft_set_pitch rejects Noise (inapplicable); use dnft_set_cell(s) with the table. '
+    "DPCM: note plus instrument select a sample through the instrument's DPCM key map "
+    '(dnft_dpcm_map), not a pitch. Effects and instruments must suit the channel; the tracker rejects '
+    'incompatible ones as inapplicable, the same rule as the editor.')
 INVALID = 'Invalid cell arguments (local; not sent); use the explicit address, identity, expected_cell and nonempty strict changes.'
 UNKNOWN = 'Cell edit outcome unknown. Re-read the cell and inspect native history; do not retry automatically.'
 
