@@ -8,6 +8,12 @@
 
 namespace LocalAgentInspection { struct Request; }
 
+#ifdef _WIN32
+using AgentMediaPath = std::wstring;
+#else
+using AgentMediaPath = std::string;
+#endif
+
 // Single owner: all calls, including the snapshot callback, run on the UI thread.
 class AgentBridge {
 public:
@@ -18,6 +24,9 @@ public:
 	void Poll(const std::function<std::string()> &snapshot,
 		const std::function<std::string(const LocalAgentInspection::Request &)> &inspect = {});
 	void Stop();
+	// DNFT_AGENT_MEDIA_DIR read once at startup (launcher, tracker env only);
+	// empty when unset or invalid. Never taken from a request.
+	const AgentMediaPath &MediaDirectory() const;
 private:
 	struct State;
 	std::unique_ptr<State> state;

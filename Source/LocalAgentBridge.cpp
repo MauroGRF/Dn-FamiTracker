@@ -67,6 +67,7 @@ struct AgentBridge::State {
 	Socket listener = NoSocket;
 	Socket client = NoSocket;
 	std::string token, input, output;
+	AgentMediaPath mediaDirectory;
 	bool allowWrite = false;
 	size_t sent = 0;
 	Clock::time_point deadline;
@@ -153,6 +154,21 @@ AgentBridge::StartResult AgentBridge::StartFromEnvironment()
 	// Startup-only capability, independent of authentication. Invalid values fail
 	// closed for writes without taking away existing read-only operations.
 	next->allowWrite = writeValid && writeFlag && std::strcmp(writeFlag, "1") == 0;
+	// Optional render output folder; invalid or oversized values leave rendering
+	// unavailable (media_unavailable) without affecting other operations.
+#ifdef _WIN32
+	{
+		std::wstring media(LocalAgentRender::MaxMediaDirectory + 2, L'\0');
+		SetLastError(ERROR_SUCCESS);
+		const DWORD length = GetEnvironmentVariableW(L"DNFT_AGENT_MEDIA_DIR", &media[0], static_cast<DWORD>(media.size()));
+		if (length && length < media.size()) {
+			media.resize(length);
+			next->mediaDirectory = LocalAgentRender::MediaDirectory(media.c_str());
+		}
+	}
+#else
+	next->mediaDirectory = LocalAgentRender::MediaDirectory(std::getenv("DNFT_AGENT_MEDIA_DIR"));
+#endif
 	state = std::move(next);
 	return StartResult::Started;
 }
@@ -246,4 +262,9 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 }
 
 void AgentBridge::Stop() { state.reset(); }
+const AgentMediaPath &AgentBridge::MediaDirectory() const
+{
+	static const AgentMediaPath none;
+	return state ? state->mediaDirectory : none;
+}
 AgentBridge &LocalAgentBridge() { static AgentBridge bridge; return bridge; }

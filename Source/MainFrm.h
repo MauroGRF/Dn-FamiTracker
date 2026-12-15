@@ -35,6 +35,7 @@
 #include "LocalAgentFrameBatch.h"
 #include "LocalAgentFramePattern.h"
 #include "LocalAgentFrameInsertion.h"
+#include "LocalAgentRender.h"
 
 enum frame_edit_pos_t { 
 	FRAME_EDIT_POS_TOP, 
@@ -123,6 +124,9 @@ public:
 	void ClampAgentFrameSelection(unsigned Track, unsigned Count);
 	std::string AgentFramePatternRequest(const LocalAgentFramePattern::Request &request, CFamiTrackerDoc &doc);
 	std::string AgentFrameInsertionRequest(const LocalAgentFrameInsertion::Request &request, CFamiTrackerDoc &doc);
+	std::string AgentRenderRequest(const LocalAgentRender::Request &request, bool start);
+	void AgentRenderTick();
+	void AgentRenderAbort();
 
 	bool	ChangeAllPatterns() const;
 	
@@ -221,6 +225,7 @@ private:  // control bar embedded members
 
 	History		*m_history;
 	std::shared_ptr<LocalAgentEdit::Lifetime> m_agentHistory;
+	LocalAgentRender::Session m_agentRender;	// Agent WAV render; UI thread only.
 
 	int					m_iFrameEditorPos;
 	control_panel_pos_t	m_iControlPanelPos;		// // // 050B

@@ -64,6 +64,7 @@ import sys
 root = Path(os.environ['WRITE_TEST_DIR'])
 (root / 'tracker.pid').write_text(str(os.getpid()))
 (root / 'tracker-argv.json').write_text(json.dumps(sys.argv[1:]))
+(root / 'tracker-media.json').write_text(json.dumps(os.environ.get('DNFT_AGENT_MEDIA_DIR')))
 (root / 'tracker-env.json').write_text(json.dumps({{
     'present': 'DNFT_BRIDGE_ALLOW_WRITE' in os.environ,
     'enabled': os.environ.get('DNFT_BRIDGE_ALLOW_WRITE') == '1'}}))
@@ -84,6 +85,7 @@ assert Path(sys.prefix) == Path({str(PYTHON.parent.parent)!r})
 assert Path.cwd() == Path({str(ROOT)!r})
 root = Path(os.environ['WRITE_TEST_DIR'])
 (root / 'client-argv.json').write_text(json.dumps(sys.argv[1:]))
+(root / 'client-media.json').write_text(json.dumps(os.environ.get('DNFT_AGENT_MEDIA_DIR')))
 (root / 'client-env.json').write_text(json.dumps({{
     'present': 'DNFT_BRIDGE_ALLOW_WRITE' in os.environ,
     'enabled': os.environ.get('DNFT_BRIDGE_ALLOW_WRITE') == '1'}}))
@@ -92,7 +94,8 @@ print('CLIENT_OK')
         self.client.chmod(0o700)
         self.env = dict(os.environ, DISPLAY="write-fixture:0", WRITE_TEST_DIR=str(self.directory),
                         PYTHONPATH=str(self.directory), SHELL=str(self.client),
-                        DNFT_BRIDGE_PORT="invalid", DNFT_BRIDGE_TOKEN="fixture-not-reused")
+                        DNFT_BRIDGE_PORT="invalid", DNFT_BRIDGE_TOKEN="fixture-not-reused",
+                        DNFT_MEDIA_ROOT=str(self.directory / "media"))
         self.env.pop(FLAG, None)
 
     def stop_fixture(self):
@@ -157,6 +160,15 @@ print('CLIENT_OK')
     def test_interactive_shell_is_clean(self):
         self.env[FLAG] = "1"
         self.assert_session(self.launch("--allow-write", shell=True), enabled=True, shell=True)
+
+    def test_media_folder_reaches_only_the_tracker_as_a_wine_path(self):
+        # Read-only session: rendering does not need write opt-in, only the folder.
+        self.env["DNFT_AGENT_MEDIA_DIR"] = "Z:\\inherited\\must-not-pass"
+        self.assert_session(self.launch())
+        media = self.directory / "media"
+        self.assertTrue(media.is_dir())
+        self.assertEqual(self.report("tracker-media.json"), "Z:" + str(media.resolve()).replace("/", "\\"))
+        self.assertIsNone(self.report("client-media.json"))
 
     def test_config_is_reused_without_permission_persistence(self):
         # Exit checks from the first session already prove its client completed.

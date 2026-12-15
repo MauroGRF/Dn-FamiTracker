@@ -73,7 +73,7 @@ class MediaMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_media_tools_discovery_annotations(self):
         async with self.session(None, None) as client:
             tools = {t.name: t for t in (await client.list_tools()).tools}
-        self.assertEqual(len(tools), 26)
+        self.assertEqual(len(tools), 28)
         self.assertLessEqual(MEDIA_TOOLS, tools.keys())
         for name in ('dnft_media_jobs', 'dnft_oscilloscope_status', 'dnft_audio_analysis_status',
                      'dnft_audio_analysis_report'):

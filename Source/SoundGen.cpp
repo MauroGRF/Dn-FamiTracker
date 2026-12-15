@@ -2207,7 +2207,7 @@ void CSoundGen::EvaluateGlobalEffects(stChanNote *NoteData, int EffColumns)
 
 // File rendering functions
 
-bool CSoundGen::RenderToFile(LPTSTR pFile, render_end_t SongEndType, int SongEndParam, int Track)
+bool CSoundGen::RenderToFile(LPTSTR pFile, render_end_t SongEndType, int SongEndParam, int Track, bool ReportErrors)
 {
 	LOGGER.log("{ CSoundGen::RenderToFile");
 
@@ -2251,7 +2251,8 @@ bool CSoundGen::RenderToFile(LPTSTR pFile, render_end_t SongEndType, int SongEnd
 	// Unfortunately, destructor doesn't cleanup object. Only CloseFile() does.
 	if (!m_pWaveFile ||
 		!m_pWaveFile->OpenFile(pFile, theApp.GetSettings()->Sound.iSampleRate, 16, 1)) {
-		AfxMessageBox(IDS_FILE_OPEN_ERROR);
+		if (ReportErrors)
+			AfxMessageBox(IDS_FILE_OPEN_ERROR);
 
 		// When writing to a locked file, hmmioOut is nullptr so we don't need to call
 		// m_pWaveFile->CloseFile().

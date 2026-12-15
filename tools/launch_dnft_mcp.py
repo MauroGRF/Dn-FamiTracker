@@ -15,8 +15,15 @@ import sys
 import time
 
 from dnft_bridge_config import DEFAULT_CONFIG, ConfigError, bridge_environment, load_config
+import dnft_media
 
 ROOT = Path(__file__).resolve().parents[1]
+MEDIA_FLAG = "DNFT_AGENT_MEDIA_DIR"
+
+
+def wine_path(path):
+    """Wine maps the POSIX root to drive Z:."""
+    return "Z:" + str(path).replace("/", "\\")
 
 
 async def check_mcp(env, config):
@@ -106,10 +113,19 @@ def main():
     # Permission is startup-only and tracker-only, never inherited by probes,
     # the MCP self-check, or the selected client/shell (nor saved in config).
     env.pop("DNFT_BRIDGE_ALLOW_WRITE", None)
+    env.pop(MEDIA_FLAG, None)
     env.update(WINEARCH="win64", WINEPREFIX=str(ROOT / "artifacts/local-agent-bridge/8e778b46/wine-prefix"))
     tracker_env = env.copy()
     if args.allow_write:
         tracker_env["DNFT_BRIDGE_ALLOW_WRITE"] = "1"
+    # WAV renders (dnft_render_wav) land in the same fixed media root the media
+    # tools read; the tracker gets only this folder, never a per-request path.
+    try:
+        media_root = dnft_media.root()
+        media_root.mkdir(parents=True, exist_ok=True)
+        tracker_env[MEDIA_FLAG] = wine_path(media_root)
+    except OSError:
+        print("Media folder unavailable; WAV rendering stays disabled for this session.", file=sys.stderr)
     print("Starting tracker with private local configuration.", flush=True)
     try:
         # Detach its process group: Ctrl+C in the agent must not kill the editor.

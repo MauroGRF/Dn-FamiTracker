@@ -763,6 +763,7 @@
     <ClInclude Include="Source\LocalAgentFramePatternAction.h" />
     <ClInclude Include="Source\LocalAgentFrameInsertion.h" />
     <ClInclude Include="Source\LocalAgentFrameInsertionAction.h" />
+    <ClInclude Include="Source\LocalAgentRender.h" />
     <ClInclude Include="Source\LocalAgentCellBatch.h" />
     <ClInclude Include="Source\LocalAgentCellBatchAction.h" />
     <ClInclude Include="Source\LocalAgentFrameBatch.h" />

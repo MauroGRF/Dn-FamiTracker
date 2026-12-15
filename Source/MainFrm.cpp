@@ -1789,12 +1789,170 @@ void CMainFrame::OnUpdateInstrumentEdit(CCmdUI *pCmdUI)
 	pCmdUI->Enable(m_pInstrumentList->GetItemCount() > 0);
 }
 
+namespace {
+// Native host for LocalAgentRender::Session, UI thread only. Mirrors the GUI
+// separate-channel export (CCreateWaveDlg) without dialogs or modal errors.
+// The editor ignores input while it renders, like the modal progress dialog.
+class AgentRenderHost {
+public:
+	explicit AgentRenderHost(CMainFrame &frame) : m_frame(frame) {}
+	bool Loaded() const { return Doc() && View(); }
+	bool MediaAvailable() const { return IsPlainDirectory(LocalAgentBridge().MediaDirectory()); }
+	// Never stop the user's playback, and never start under a modal dialog.
+	bool Busy() const
+	{
+		CSoundGen *gen = theApp.GetSoundGenerator();
+		if (!gen || !m_frame.IsWindowEnabled()) return true;
+		auto l = gen->Lock();
+		return gen->IsPlaying() || gen->IsRendering();
+	}
+	// Completion is IsRendering() turning false, read under the generator lock
+	// exactly like CWavProgressDlg::OnTimer.
+	bool Rendering() const
+	{
+		CSoundGen *gen = theApp.GetSoundGenerator();
+		if (!gen) return false;
+		auto l = gen->Lock();
+		return gen->IsRendering();
+	}
+	std::string Identity() const
+	{
+		CFamiTrackerDoc *doc = Doc();
+		if (!doc) return {};
+		const auto &life = doc->AgentLifetime();
+		return life ? life->identity : std::string();
+	}
+	unsigned TrackCount() const { return Doc()->GetTrackCount(); }
+	unsigned ChannelCount() const { return Doc()->GetAvailableChannels(); }
+	std::string ChannelName(unsigned channel) const
+	{
+		const CTrackerChannel *pChannel = Doc()->GetChannel(static_cast<int>(channel));
+		LPCTSTR name = pChannel ? pChannel->GetChannelName() : nullptr;
+		return name ? std::string(static_cast<LPCSTR>(CStringA(name))) : std::string();
+	}
+	bool IsMuted(unsigned channel) const { return View()->IsChannelMuted(channel); }
+	void SetMuted(unsigned channel, bool mute)
+	{
+		CFamiTrackerView *view = View();
+		if (view && view->IsChannelMuted(channel) != mute)
+			view->ToggleChannel(channel);
+	}
+	// Creates <media>\<job>\wav\ and removes only master.wav and "NN - *.wav"
+	// left by an earlier render of the same job. Never recursive.
+	bool PrepareOutput(const std::string &job, const std::vector<std::string> &)
+	{
+		const std::wstring base = LocalAgentBridge().MediaDirectory();
+		if (!IsPlainDirectory(base)) return false;
+		const std::wstring folder = base + L"\\" + Widen(job);
+		const std::wstring wav = folder + L"\\wav";
+		if (!MakeDirectory(folder) || !MakeDirectory(wav)) return false;
+		WIN32_FIND_DATAW entry;
+		HANDLE find = FindFirstFileW((wav + L"\\*").c_str(), &entry);
+		if (find == INVALID_HANDLE_VALUE) return false;
+		bool ok = true;
+		do {
+			if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+				!LocalAgentRender::IsOutputName(std::wstring(entry.cFileName))) continue;
+			if ((entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+				!DeleteFileW((wav + L"\\" + entry.cFileName).c_str())) ok = false;
+		} while (FindNextFileW(find, &entry));
+		FindClose(find);
+		return ok;
+	}
+	void BeginSession() { m_frame.EnableWindow(FALSE); }
+	void EndSession()
+	{
+		m_frame.EnableWindow(TRUE);
+		m_frame.SetMessageText(AFX_IDS_IDLEMESSAGE);
+	}
+	bool StartFile(const LocalAgentRender::Request &request, const std::string &file, size_t index, size_t count)
+	{
+		CSoundGen *gen = theApp.GetSoundGenerator();
+		if (!gen) return false;
+		const std::wstring path = LocalAgentBridge().MediaDirectory() + L"\\" + Widen(request.job) + L"\\wav\\" + Widen(file);
+#ifdef _UNICODE
+		std::vector<wchar_t> buffer(path.begin(), path.end());
+		buffer.push_back(L'\0');
+#else
+		// CWaveFile takes a TCHAR path; refuse folders the ANSI code page cannot represent.
+		BOOL lossy = FALSE;
+		const int size = WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, path.c_str(), -1, nullptr, 0, nullptr, &lossy);
+		if (size <= 0 || lossy) return false;
+		std::vector<char> buffer(static_cast<size_t>(size));
+		if (WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, path.c_str(), -1, buffer.data(), size, nullptr, &lossy) != size || lossy)
+			return false;
+#endif
+		CString text;
+		text.Format(_T("Agent WAV render %u/%u: %s"), static_cast<unsigned>(index + 1), static_cast<unsigned>(count),
+			static_cast<LPCTSTR>(CString(file.c_str())));
+		m_frame.SetMessageText(text);
+		return gen->RenderToFile(buffer.data(), request.mode == LocalAgentRender::Mode::Loops ? SONG_LOOP_LIMIT : SONG_TIME_LIMIT,
+			static_cast<int>(request.amount), static_cast<int>(request.track), false);
+	}
+	void StopRender()
+	{
+		if (CSoundGen *gen = theApp.GetSoundGenerator())
+			gen->PostGuiMessage(WM_USER_STOP_RENDER, 0, 0);
+	}
+private:
+	CFamiTrackerDoc *Doc() const
+	{
+		auto *doc = dynamic_cast<CFamiTrackerDoc *>(m_frame.GetActiveDocument());
+		return doc && doc->IsFileLoaded() ? doc : nullptr;
+	}
+	CFamiTrackerView *View() const { return dynamic_cast<CFamiTrackerView *>(m_frame.GetActiveView()); }
+	static std::wstring Widen(const std::string &ascii) { return std::wstring(ascii.begin(), ascii.end()); }
+	static bool IsPlainDirectory(const std::wstring &path)
+	{
+		if (path.empty()) return false;
+		const DWORD attributes = GetFileAttributesW(path.c_str());
+		return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+			!(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+	}
+	static bool MakeDirectory(const std::wstring &path)
+	{
+		if (!CreateDirectoryW(path.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
+		return IsPlainDirectory(path);
+	}
+	CMainFrame &m_frame;
+};
+} // namespace
+
+std::string CMainFrame::AgentRenderRequest(const LocalAgentRender::Request &request, bool start)
+{
+	if (!start) return m_agentRender.Status();
+	AgentRenderHost host(*this);
+	try { return m_agentRender.Start(request, host); }
+	catch (const std::bad_alloc &) { return LocalAgentEdit::Error("allocation_failed"); }
+}
+
+void CMainFrame::AgentRenderTick()
+{
+	AgentRenderHost host(*this);
+	try { m_agentRender.Tick(host); }
+	catch (const std::bad_alloc &) {
+		try { m_agentRender.Abort(host); } catch (...) {}	// Restore mutes; never escape the timer.
+	}
+}
+
+void CMainFrame::AgentRenderAbort()
+{
+	AgentRenderHost host(*this);
+	m_agentRender.Abort(host);
+}
+
 void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 {
 	CString text, str;
 	switch (nIDEvent) {
 		case LOCAL_AGENT_BRIDGE_TIMER: {
 			auto snapshot = [this](const LocalAgentInspection::Request &request) -> std::string {
+				// Render verbs read the document like the GUI export does (no
+				// document lock held while CSoundGen starts a file).
+				if (request.kind == LocalAgentInspection::Kind::RenderWav || request.kind == LocalAgentInspection::Kind::RenderStatus)
+					return AgentRenderRequest(request.render, request.kind == LocalAgentInspection::Kind::RenderWav);
+				if (m_agentRender.Active() && LocalAgentInspection::BlockedWhileRendering(request.kind))
+					return LocalAgentInspection::Error("busy");
 				auto *doc = dynamic_cast<CFamiTrackerDoc *>(GetActiveDocument());
 				if (!doc)
 					return request.kind == LocalAgentInspection::Kind::Status ?
@@ -1841,6 +1999,7 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 					",\"frame_count\":" + std::to_string(doc->GetFrameCount(track)) + "}";
 			};
 			LocalAgentBridge().Poll([&snapshot] { return snapshot(LocalAgentInspection::Request {}); }, snapshot);
+			AgentRenderTick();	// Advance an agent WAV render; never waits for audio.
 			break;
 		}
 		// Welcome message
@@ -2647,6 +2806,7 @@ void CMainFrame::OnShowWindow(BOOL bShow, UINT nStatus)
 void CMainFrame::OnDestroy()
 {
 	KillTimer(LOCAL_AGENT_BRIDGE_TIMER);
+	AgentRenderAbort();	// Stop an agent render and restore the user's mutes.
 	LocalAgentBridge().Stop();
 	TRACE("FrameWnd: Destroying main frame window\n");
 

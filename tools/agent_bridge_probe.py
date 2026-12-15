@@ -15,6 +15,7 @@ import dnft_mcp_frame as frame
 import dnft_mcp_insertion as insertion
 import dnft_mcp_batch as batch
 import dnft_mcp_frame_batch as frame_batch
+import dnft_mcp_render as render
 
 
 def main():
@@ -59,8 +60,13 @@ def main():
         'R COUNT INDEX... (complete bijection). 1..256 sequential ops and frames, complete '
         'active before-order guard. Lowest unused empty insertion slots; no note edits/cloning. '
         'edit_frames-only request 524288; edit_frames/frame_context replies 262144 including LF. '
-        'One native Undo; startup opt-in required; no implicit reads/fallback/resend.')
-    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern', 'insert_frame', 'set_cells', 'frame_context', 'edit_frames'), default="status",
+        'One native Undo; startup opt-in required; no implicit reads/fallback/resend. '
+        'Asynchronous render_wav TRACK[0-63] loops|seconds AMOUNT[1-16 loops, 1-600 seconds] '
+        'DOCUMENT_ID[32 lowercase hex] JOB[a-z0-9-, 1-48] renders master.wav plus "NN - Channel.wav" '
+        'into the tracker\'s fixed media folder (DNFT_AGENT_MEDIA_DIR from the launcher, never a '
+        'request path) and replies at once; read-only render_status polls it. The song is not '
+        'modified; allowed without write opt-in.')
+    parser.add_argument("command", nargs="?", choices=("ping", "status", *OPERATIONS, *pitch.TOOL_OPERATIONS.values(), 'set_cell', 'frame_matrix', 'set_frame_pattern', 'insert_frame', 'set_cells', 'frame_context', 'edit_frames', 'render_wav', 'render_status'), default="status",
                         help="read-only query (default: status), or opt-in writing set_pitch/set_cell/set_frame_pattern/insert_frame")
     parser.add_argument('parameters', nargs='*', help='bounded decimal indices in command order (see below)')
     parser.add_argument("--port", type=int, default=None,
@@ -73,6 +79,7 @@ def main():
     is_matrix = args.command == 'frame_matrix'
     is_frame = args.command == 'set_frame_pattern'
     is_insertion = args.command == 'insert_frame'
+    is_render = args.command in ('render_wav', 'render_status')
     is_write = args.command in ('set_pitch', 'set_cell', 'set_frame_pattern', 'insert_frame', 'set_cells', 'edit_frames')
     boundary = frame_batch if is_frame_batch else batch if is_batch else insertion if is_insertion else frame if is_frame else cell if is_cell else pitch
     if is_structural:
@@ -86,6 +93,11 @@ def main():
                 structural_parameters = frame_batch.positional(args.command, args.parameters)
         except (ValueError, UnicodeError, TypeError, KeyError, OverflowError):
             parser.error('invalid structural frame arguments; see --help for strict bounded input')
+    elif is_render:
+        try:
+            render_parameters = render.positional(args.command, args.parameters)
+        except ValueError:
+            parser.error('invalid render arguments; see --help for strict positional parameters')
     elif is_batch:
         try:
             if args.parameters:
@@ -185,6 +197,8 @@ def main():
                     raise ValueError('invalid bridge error')
                 if result['error'] == 'unknown_command':
                     print(matrix.UPDATED, file=sys.stderr)
+        if is_render and result['ok'] is True:
+            render.clean_reply(args.command, render_parameters, result)
         if (is_batch or is_insertion or is_frame or is_cell or args.command in pitch.TOOL_OPERATIONS.values()) and result['ok'] is True:
             boundary.clean_reply(args.command, pitch_parameters, result)
         if is_write and result['ok'] is False:

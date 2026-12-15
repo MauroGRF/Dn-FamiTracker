@@ -53,7 +53,8 @@ os.execv(sys.argv[1], [sys.argv[1]])
         self.wine.chmod(0o700)
         self.env = dict(os.environ, DISPLAY="launcher-fixture:0", DNFT_TEST_PID=str(self.pidfile),
                         DNFT_TEST_ARGV=str(self.directory / 'wine-argv.json'),
-                        DNFT_BRIDGE_PORT="not-a-port", DNFT_BRIDGE_TOKEN="inherited-value-must-not-be-reused")
+                        DNFT_BRIDGE_PORT="not-a-port", DNFT_BRIDGE_TOKEN="inherited-value-must-not-be-reused",
+                        DNFT_MEDIA_ROOT=str(self.directory / 'media'))  # Keep render media out of the repo.
 
     def stop_fixture(self):
         if self.pidfile.exists():

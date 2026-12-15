@@ -29,6 +29,7 @@ import dnft_mcp_frame as frame
 import dnft_mcp_insertion as insertion
 import dnft_mcp_batch as batch
 import dnft_mcp_frame_batch as frame_batch
+import dnft_mcp_render as render
 import dnft_media as media
 import dnft_oscilloscope as oscilloscope
 import dnft_audio_analysis as analysis
@@ -50,7 +51,7 @@ class ReadOnlyMCPServer(MCPServer):
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None,
     ) -> CallToolResult | InputRequiredResult:
         # The SDK otherwise ignores extra arguments on zero-parameter functions.
-        if name in ("dnft_ping", "dnft_status") and arguments:
+        if name in ("dnft_ping", "dnft_status", "dnft_render_status") and arguments:
             raise ToolError("This read-only tool accepts no arguments.")
         if name in TOOL_OPERATIONS:
             try:
@@ -87,6 +88,13 @@ class ReadOnlyMCPServer(MCPServer):
                 batch.arguments('set_cells', arguments)
             except (ValueError, KeyError, TypeError, OverflowError):
                 raise ToolError(batch.INVALID) from None
+        if name in ('dnft_render_wav', 'dnft_render_status'):
+            try:
+                # Defaults are filled the way the tool signature does before strict checks.
+                render.arguments('render_wav', {'mode': 'loops', 'amount': 1, **arguments}) \
+                    if name == 'dnft_render_wav' else render.arguments('render_status', arguments)
+            except (ValueError, KeyError, TypeError):
+                raise ToolError(render.INVALID) from None
         if name in ('dnft_frame_context', 'dnft_edit_frames'):
             try:
                 frame_batch.arguments('frame_context' if name == 'dnft_frame_context' else 'edit_frames', arguments)
@@ -294,6 +302,42 @@ def query_frame_batch(command, parameters):
         return frame_batch.clean_reply(command, parameters, data)
     except (ValueError, TypeError, KeyError, UnicodeError, RecursionError, OverflowError):
         raise ToolError(unavailable) from None
+
+
+def query_render(command, parameters):
+    """One probe invocation; native renders asynchronously and replies at once."""
+    try:
+        positional = [str(value) for value in render.arguments(command, parameters)]
+    except (ValueError, KeyError, TypeError):
+        raise ToolError(render.INVALID) from None
+    env = None
+    if CONFIG is not None:
+        try:
+            env = bridge_environment(load_config(CONFIG), os.environ)
+        except ConfigError as error:
+            raise ToolError(str(error)) from None
+    try:
+        result = subprocess.run([sys.executable, str(PROBE), command, *positional],
+                                capture_output=True, text=True, timeout=4, check=False, env=env)
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        raise ToolError(render.UNKNOWN if command == 'render_wav' else UNAVAILABLE) from None
+    if result.returncode == 2:
+        raise ToolError('Set a valid DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in the MCP server environment.')
+    try:
+        data = pitch.decode_reply(result.stdout)
+        if type(data) is not dict:
+            raise ValueError('root object')
+        if result.returncode != 0 or data.get('ok') is not True:
+            raise ToolError(render.rejection(data))
+        clean = render.clean_reply(command, parameters, data)
+    except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+        raise ToolError(render.UNKNOWN if command == 'render_wav' else UNAVAILABLE) from None
+    if clean['job'] is not None:
+        try:
+            clean['wav_dir'] = str(media.job_dir(clean['job']) / 'wav')
+        except ValueError:
+            pass
+    return clean
 
 
 @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True,
@@ -619,6 +663,43 @@ def dnft_edit_frames(track: Slot, document_id: DocumentID,
     """
     return query_bridge('edit_frames', track=track, document_id=document_id,
                         expected_order=expected_order, operations=operations)
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                       idempotent_hint=False, open_world_hint=False))
+def dnft_render_wav(track: Annotated[int, Field(ge=0, le=63)],
+                    document_id: Annotated[str, Field(pattern=r'^[0-9a-f]{32}$')],
+                    job: Annotated[str, Field(pattern=r'^[a-z0-9][a-z0-9-]{0,47}$')],
+                    mode: Literal['loops', 'seconds'] = 'loops',
+                    amount: Annotated[int, Field(ge=1, le=600)] = 1) -> dict[str, object]:
+    """Render the open module to WAV in the background: master.wav plus one file per channel.
+
+    Starts and returns at once; poll dnft_render_status until state is done or
+    failed. Files go to <media root>/<job>/wav/ as master.wav and "NN - Channel.wav"
+    (NN = zero-based channel index); an earlier render of the same job is
+    replaced. Then call dnft_oscilloscope_start / dnft_audio_analysis_start with
+    the same job. mode loops renders the song `amount` times (1..16); mode
+    seconds renders `amount` seconds (1..600). Explicit track; the selected track
+    is not changed. document_id comes from dnft_frame_context, dnft_frame_matrix
+    or dnft_edit_context. Rejected (busy) while the tracker plays or a dialog is
+    open; it never stops playback. The song is not modified and the user's mutes
+    are restored afterwards; the editor ignores input while it renders and
+    document edits reply busy. Needs the launcher's media folder and an
+    updated tracker build (native runtime proof pending).
+    """
+    return query_render('render_wav', dict(track=track, mode=mode, amount=amount, document_id=document_id, job=job))
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_render_status() -> dict[str, object]:
+    """Read the background WAV render: state idle|rendering|done|failed, job, file_index/file_count, current file, error.
+
+    Poll every second or so while rendering. When done, the WAVs are in wav_dir;
+    continue with dnft_oscilloscope_start or dnft_audio_analysis_start using the
+    same job. error is io_failed (file could not be written) or cancelled (the
+    module was closed or replaced).
+    """
+    return query_render('render_status', {})
 
 
 # Media tools work on rendered WAVs under the fixed media root, never the live song.

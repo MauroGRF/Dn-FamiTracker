@@ -214,7 +214,8 @@ public:
 	int			 GetChannelVolume(int Channel) const;		// // //
 
 	// Rendering
-	bool		 RenderToFile(LPTSTR pFile, render_end_t SongEndType, int SongEndParam, int Track);
+	// ReportErrors=false (agent bridge renders) returns false without a modal box.
+	bool		 RenderToFile(LPTSTR pFile, render_end_t SongEndType, int SongEndParam, int Track, bool ReportErrors = true);
 	void		 StopRendering();
 	void		 GetRenderStat(int &Frame, int &Time, bool &Done, int &FramesToRender, int &Row, int &RowCount) const;
 	bool		 IsRendering() const;

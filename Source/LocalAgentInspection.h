@@ -8,11 +8,12 @@
 #include "LocalAgentFrameInspection.h"
 #include "LocalAgentFramePattern.h"
 #include "LocalAgentFrameInsertion.h"
+#include "LocalAgentRender.h"
 #include <algorithm>
 #include <string>
 
 namespace LocalAgentInspection {
-enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix, SetFramePattern, InsertFrame, SetCells, FrameContext, EditFrames };
+enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix, SetFramePattern, InsertFrame, SetCells, FrameContext, EditFrames, RenderWav, RenderStatus };
 struct Request {
 	Kind kind = Kind::Status;
 	LocalAgentEdit::Request edit;
@@ -21,12 +22,20 @@ struct Request {
 	LocalAgentFrameInspection::Request matrix;
 	LocalAgentFramePattern::Request framePattern;
 	LocalAgentFrameInsertion::Request insertion;
+	LocalAgentRender::Request render;
 	unsigned int track = 0, channel = 0, pattern = 0, start = 0;
 	unsigned int slot = 0, selector = 0;
 };
 inline std::string Error(const char *code)
 {
 	return std::string("{\"ok\":false,\"error\":\"") + code + "\"}";
+}
+// Document writes are refused with busy while an agent WAV render runs; reads,
+// status and render_status stay available.
+inline bool BlockedWhileRendering(Kind kind)
+{
+	return kind == Kind::SetPitch || kind == Kind::SetCell || kind == Kind::SetCells ||
+		kind == Kind::SetFramePattern || kind == Kind::InsertFrame || kind == Kind::EditFrames;
 }
 // Syntax is checked before the UI/document callback. No locale, signs or overflow.
 inline const char *Parse(const std::string &text, Request &request)
@@ -36,6 +45,14 @@ inline const char *Parse(const std::string &text, Request &request)
 	if (verb == "frame_context" || verb == "edit_frames") {
 		request.kind = verb == "frame_context" ? Kind::FrameContext : Kind::EditFrames;
 		return LocalAgentFrameBatch::Parse(text, request.frames);
+	}
+	if (verb == "render_wav") {
+		request.kind = Kind::RenderWav;
+		return LocalAgentRender::Parse(text, request.render);
+	}
+	if (verb == "render_status") {
+		request.kind = Kind::RenderStatus;
+		return space == std::string::npos ? nullptr : "malformed";
 	}
 	if (verb == "set_cells") {
 		request.kind = Kind::SetCells;
