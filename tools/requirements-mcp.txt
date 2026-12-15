@@ -1,2 +1,4 @@
 # Official Model Context Protocol Python SDK; install only in a local virtualenv.
 mcp==2.3.0
+# Audio analysis of rendered WAVs (tools/dnft_audio_analysis.py).
+numpy==2.5.5
