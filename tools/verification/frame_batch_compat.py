@@ -12,6 +12,13 @@ import argparse, asyncio, contextlib, io, json, os, pathlib, re, select, shutil,
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 ROOT=pathlib.Path.cwd(); BASE='394294934bec666d15c885ca6f05e18163ac261a'; TOKEN='a1'*32
+sys.path.insert(0,str(ROOT/'tools'))
+from dnft_mcp_cell import CELL_GUIDE
+GUIDE_POINTER='Noise and Triangle value rules are listed at the end.\n'
+ADDITIVE_VERBS={'frame_context','edit_frames','render_wav','render_status'}
+ADDITIVE_TOOLS={'dnft_frame_context','dnft_edit_frames','dnft_media_jobs','dnft_oscilloscope_start',
+                'dnft_oscilloscope_status','dnft_audio_analysis_start','dnft_audio_analysis_status',
+                'dnft_audio_analysis_report','dnft_render_wav','dnft_render_status'}
 sys.dont_write_bytecode = True
 sys.path.insert(0,str(ROOT/'tools'))
 import dnft_mcp_inspection as inspection
@@ -118,9 +125,11 @@ async def capture(tree, out):
     async with ClientSession(read,write,read_timeout_seconds=8) as client:
      await client.initialize()
      listing={t.name:t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
-     listing.pop('dnft_frame_context',None)
-     listing.pop('dnft_edit_frames',None)
-     assert len(listing)==18
+     # Only the exact known additive tools may appear beyond the 18 legacy ones.
+     added=listing.keys()&ADDITIVE_TOOLS
+     assert added in (set(),ADDITIVE_TOOLS),('additive tools',sorted(added))
+     for name in added: listing.pop(name)
+     assert len(listing)==18,sorted(listing)
      localtools=dict(tools,dnft_set_pitch=dict(track=0,channel=0,pattern=0,row=0,document_id=identity,expected_cell=before,note=1,octave=3),dnft_set_cell=dict(track=0,channel=0,pattern=0,row=0,document_id=identity,expected_cell=before,changes={'note':{'note':1,'octave':3}}))
      assert len(localtools)==14,(len(localtools),localtools.keys())
      for name,args in localtools.items():
@@ -311,14 +320,23 @@ async def compare():
   for key in bi:b[key]+=bi[key];c[key]+=ci[key]
   bc=await capture_cells(base,bwork);cc=await capture_cells(ROOT,cwork)
   for key in bc:b[key]+=bc[key];c[key]+=cc[key]
+  # The channel guide is the only permitted legacy description change; strip its
+  # exact text so every other schema/description byte stays compared.
+  for name in ('dnft_set_cell','dnft_set_cells'):
+   text=c['schemas'][name]['description']
+   assert text.count(CELL_GUIDE)==1 and text.rstrip().endswith(CELL_GUIDE),('channel guide',name)
+   text=text.replace(CELL_GUIDE,'').replace(GUIDE_POINTER,'')
+   c['schemas'][name]['description']=text.rstrip()
+   b['schemas'][name]['description']=b['schemas'][name]['description'].rstrip()
   # The requested additive probe command necessarily appears in argparse usage.
   # Permit only that exact advertised choice; all other stderr bytes stay exact.
   def additive_help_only(err):
    legacy = set(commands) | {'set_pitch', 'set_cell', 'frame_matrix', 'set_frame_pattern', 'insert_frame', 'set_cells'}
    def choices(match):
     names = match.group(0)[1:-1].decode('ascii').split(',')
-    if names[-2:] == ['frame_context', 'edit_frames'] and set(names[:-2]) == legacy:
-     return ('{' + ','.join(names[:-2]) + '}').encode('ascii')
+    kept = [name for name in names if name not in ADDITIVE_VERBS]
+    if len(names) == len(kept) + len(ADDITIVE_VERBS) and set(kept) == legacy:
+     return ('{' + ','.join(kept) + '}').encode('ascii')
     return match.group(0)
    return re.sub(rb'\{[a-z_,]+\}', choices, err)
   c['probes']=[(cmd,code,out,additive_help_only(err)) for cmd,code,out,err in c['probes']]
