@@ -744,7 +744,8 @@ def dnft_oscilloscope_start(job: JobID, options: dict[str, Any] | None = None) -
     Returns immediately; poll dnft_oscilloscope_status. Writes only under the job's
     video/ folder. options (all optional, strict): name, width 320..3840, height
     240..2160, fps 30|60, layout {orientation v|h, ncols or nrows 1..8} (default
-    adapts to channel count), line_width 0.5..6, palette nes|mono or colors
+    adapts to channel count), line_width 0.5..6,
+    amplification 'auto' (default, fills each cell) | number | [per channel], palette nes|mono or colors
     ['#rrggbb' per channel], labels [per channel], channels [zero-based subset],
     begin_time/end_time seconds, label_size 8..72, include_master_audio bool,
     background '#rrggbb' | {gradient: [c1, c2], direction: vertical|horizontal} |

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+import wave
 import zlib
 from pathlib import Path
 
@@ -71,6 +72,44 @@ class OscilloscopeTests(unittest.TestCase):
             time.sleep(0.05)
         self.fail('oscilloscope task did not finish')
 
+    def pcm(self, name, sections, job='song'):
+        """16-bit mono square wave; sections are (seconds, amplitude 0..1)."""
+        folder = media.job_dir(job, create=True) / 'wav'
+        folder.mkdir(parents=True, exist_ok=True)
+        with wave.open(str(folder / name), 'wb') as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(8000)
+            for seconds, amplitude in sections:
+                level = int(amplitude * 32767)
+                out.writeframes(struct.pack('<40h', *[level] * 20, *[-level] * 20) * int(seconds * 200))
+
+    # amplification --------------------------------------------------------
+
+    def gains(self, options):
+        result = osc.start('song', options)
+        self.assertEqual(self.wait('song')['status'], 'done')
+        text = (media.job_dir('song') / 'video' / 'video.yaml').read_text()
+        lines = [float(l.split(':')[1]) for l in text.splitlines() if l.startswith('  amplification:')]
+        self.assertEqual(lines, result['amplification'])
+        return lines
+
+    def test_auto_amplification_fills_cells_and_explicit_values_win(self):
+        self.pcm('00 - Pulse 1.wav', [(1, 0.1)])
+        self.pcm('01 - Triangle.wav', [(1, 0.3), (3, 0)])  # Silence does not inflate the gain.
+        self.pcm('02 - DPCM.wav', [(1, 0)])
+        quiet, triangle, silent = self.gains({})
+        self.assertAlmostEqual(quiet * 0.1, 0.9, places=1)
+        self.assertAlmostEqual(triangle * 0.3, 0.9, places=1)
+        self.assertEqual(silent, 1.0)
+        self.assertEqual(self.gains({'amplification': 2.5}), [2.5] * 3)
+        self.assertEqual(self.gains({'amplification': [1, 2, 3]}), [1, 2, 3])
+
+    def test_auto_amplification_measures_the_selected_range_and_is_capped(self):
+        self.pcm('00 - Pulse 1.wav', [(1, 0.9), (1, 0.3), (1, 0.001)])
+        self.assertAlmostEqual(self.gains({'begin_time': 1, 'end_time': 2})[0], 3, places=1)
+        self.assertEqual(self.gains({'begin_time': 2}), [osc.MAX_AUTO_GAIN])
+
     # validation -----------------------------------------------------------
 
     def test_defaults_and_adaptive_layout(self):
@@ -115,6 +154,8 @@ class OscilloscopeTests(unittest.TestCase):
             {'channels': [True]}, {'channels': 0},
             {'begin_time': -1}, {'begin_time': True}, {'begin_time': 2, 'end_time': 2},
             {'end_time': 0}, {'end_time': '5'},
+            {'amplification': 0}, {'amplification': 101}, {'amplification': True}, {'amplification': 'loud'},
+            {'amplification': [1, 2]}, {'amplification': [1, 2, 'auto']}, {'amplification': None},
             {'label_size': 7}, {'label_size': 73}, {'label_size': 20.5},
             {'include_master_audio': 1},
         ]

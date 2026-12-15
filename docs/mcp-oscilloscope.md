@@ -61,6 +61,7 @@ are rejected; nothing is silently clamped.
 | `fps` | Integer `30` or `60` | 60 |
 | `layout` | `{"orientation": "v"\|"h", "ncols": n}` or `{..., "nrows": n}`; exactly one of `ncols`/`nrows`, 1–8; orientation defaults to `v` | 1 column for up to 4 selected channels, else 2 columns |
 | `line_width` | Number 0.5–6 | 1.5 |
+| `amplification` | `"auto"`, a number 0.1–100 for every channel, or a list with one number per selected channel | `"auto"`: each channel's loud passages in the selected range fill about 90% of its cell (gain at most 40). This hides loudness differences between channels; use one number to keep them. The values used are returned by start |
 | `channels` | Nonempty list of unique zero-based channel indices; given order is kept | all channels |
 | `palette` | `nes` (distinct colors) or `mono` (one light color) | `nes` |
 | `colors` | List of `#rrggbb`, one per selected channel; overrides `palette` | from palette |

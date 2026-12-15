@@ -4,7 +4,8 @@
 The bundled corrscope 0.8.1 is a Windows build, so it runs under Wine with the
 bundled ffmpeg on WINEPATH. Rendering is roughly real time or slower, so
 `start` launches a detached dnft_media task and `status` reports on it.
-Stdlib only: the YAML is emitted as text and gradient backgrounds as PNG.
+The YAML is emitted as text and gradient backgrounds as PNG; numpy is only
+needed to measure automatic per-channel amplification.
 """
 import json
 import os
@@ -30,7 +31,9 @@ PITCH_COLORS = ['#ff8189', '#ff9155', '#ffba37', '#f7ff52', '#95ff85', '#16ffc1'
                 '#00ffff', '#4dccff', '#86acff', '#b599ff', '#ed96ff', '#ff87ca']
 OPTION_KEYS = {'name', 'width', 'height', 'fps', 'layout', 'line_width', 'background', 'grid_color',
                'midline_color', 'palette', 'colors', 'labels', 'channels', 'begin_time', 'end_time',
-               'label_size', 'include_master_audio'}
+               'label_size', 'include_master_audio', 'amplification'}
+AUTO_LEVEL = 0.9  # Fraction of the half cell that loud passages reach with automatic gain.
+MAX_AUTO_GAIN = 40.0
 
 
 # validation ---------------------------------------------------------------
@@ -102,6 +105,15 @@ def _label(value):
     return value
 
 
+def _amplification(options, count):
+    value = options.get('amplification', 'auto')
+    if value == 'auto':
+        return value
+    if type(value) is list:
+        return _per_channel(options, 'amplification', count, lambda v: _number(v, 'amplification', 0.1, 100))
+    return [_number(value, 'amplification', 0.1, 100)] * count
+
+
 def validate(options=None, channel_count=1, has_master=True):
     """Return normalized options for a job with channel_count channel WAVs; raise ValueError."""
     options = {} if options is None else options
@@ -149,6 +161,7 @@ def validate(options=None, channel_count=1, has_master=True):
         'begin_time': begin, 'end_time': end,
         'label_size': _int(options, 'label_size', 8, 72, 20),
         'include_master_audio': master,
+        'amplification': _amplification(options, count),
     }
 
 
@@ -165,7 +178,7 @@ def _q(text):
     return json.dumps(text, ensure_ascii=True)
 
 
-def build_yaml(opts, wav_paths, labels, master_path, bg_image):
+def build_yaml(opts, wav_paths, labels, master_path, bg_image, gains):
     """corrscope 0.8.1 config text; paths are relative to the config folder (also the cwd)."""
     layout = opts['layout']
     count_key = 'ncols' if 'ncols' in layout else 'nrows'
@@ -182,9 +195,9 @@ def build_yaml(opts, wav_paths, labels, master_path, bg_image):
            '  post_radius: 3', '  mean_responsiveness: 0.0', '  edge_strength: 1.0',
            '  slope_width: 0.25', '  responsiveness: 0.5', '  buffer_falloff: 0.5',
            '  reset_below: 0.3', '  pitch_tracking: !SpectrumConfig {}', 'channels:']
-    for path, label, color in zip(wav_paths, labels, opts['colors']):
+    for path, label, color, gain in zip(wav_paths, labels, opts['colors'], gains):
         out += ['- !ChannelConfig', f'  wav_path: {_q(path)}', f'  label: {_q(label)}',
-                f'  line_color: {_q(color)}']
+                f'  line_color: {_q(color)}', f'  amplification: {float(gain)}']
     out += ['layout: !LayoutConfig', f'  orientation: {layout["orientation"]}',
             f'  {count_key}: {layout[count_key]}', '  stereo_orientation: h',
             'render: !RendererConfig', f'  width: {opts["width"]}', f'  height: {opts["height"]}',
@@ -266,6 +279,24 @@ def corrscope_env(base=None):
     return env
 
 
+def auto_gain(path, begin, end):
+    """Gain that makes a channel's loud passages fill its cell; 1.0 when silent or unreadable."""
+    import numpy as np
+    from dnft_audio_analysis import read_wav
+    try:
+        _, peak, rate, _ = read_wav(path)
+    except ValueError:
+        return 1.0
+    peak = peak[int(begin * rate):None if end is None else int(end * rate)]
+    size = max(1, rate // 60)  # One video frame.
+    peak = peak[:len(peak) - len(peak) % size].reshape(-1, size).max(axis=1)
+    if not len(peak) or peak.max() <= 0:
+        return 1.0
+    # Only sounding frames count, and rare spikes may touch the cell edge.
+    level = float(np.percentile(peak[peak >= peak.max() * 0.05], 98))
+    return round(min(MAX_AUTO_GAIN, AUTO_LEVEL / level), 2)
+
+
 def _relative(path):
     return Path(path).relative_to(media.root()).as_posix()
 
@@ -297,17 +328,21 @@ def start(job, options=None):
         bg_image = f'{name}-bg.png'
     selected = [channels[i] for i in opts['channels']]
     labels = opts['labels'] or [media.channel_label(p) for p in selected]
+    gains = opts['amplification']
+    if gains == 'auto':
+        gains = [auto_gain(p, opts['begin_time'], opts['end_time']) for p in selected]
     config = video / f'{name}.yaml'
     config.write_text(build_yaml(opts, [f'../wav/{p.name}' for p in selected], labels,
                                  '../wav/master.wav' if opts['include_master_audio'] else None,
-                                 bg_image), encoding='utf-8')
+                                 bg_image, gains), encoding='utf-8')
     output = video / f'{name}.mp4'
     if output.exists():
         output.unlink()
     state = media.start_task(job, KIND, [*argv, config.name, '-r', output.name],
                              env=corrscope_env(), cwd=video, outputs=[output])
     return {'job': job, 'video': name, 'status': state['status'],
-            'config': _relative(config), 'output': _relative(output), 'channels': labels}
+            'config': _relative(config), 'output': _relative(output), 'channels': labels,
+            'amplification': gains}
 
 
 def status(job):
