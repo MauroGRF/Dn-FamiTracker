@@ -97,7 +97,7 @@ class FrameBatchTests(unittest.IsolatedAsyncioTestCase):
             row=4294967295,highlight=[-2147483648,2147483647,0],persist=True,name_hex='ff00')]))
         async with self.fixture(data) as (port,counters), self.session(port) as client:
             tools = {t.name:t for t in (await client.list_tools()).tools}
-            self.assertEqual(len(tools),20)
+            self.assertEqual(len(tools),26)
             schema = tools['dnft_edit_frames'].model_dump(by_alias=True)['inputSchema']
             self.assertEqual(set(schema['required']), {'track','document_id','expected_order','operations'})
             self.assertIn('discriminator',schema['properties']['operations']['items'])

@@ -29,6 +29,9 @@ import dnft_mcp_frame as frame
 import dnft_mcp_insertion as insertion
 import dnft_mcp_batch as batch
 import dnft_mcp_frame_batch as frame_batch
+import dnft_media as media
+import dnft_oscilloscope as oscilloscope
+import dnft_audio_analysis as analysis
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -616,6 +619,95 @@ def dnft_edit_frames(track: Slot, document_id: DocumentID,
     """
     return query_bridge('edit_frames', track=track, document_id=document_id,
                         expected_order=expected_order, operations=operations)
+
+
+# Media tools work on rendered WAVs under the fixed media root, never the live song.
+JobID = Annotated[str, Field(pattern=r'^[a-z0-9][a-z0-9-]{0,47}$', description='Media job id (folder under the media root).')]
+MEDIA_START = ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                              idempotent_hint=False, open_world_hint=False)
+
+
+def media_call(function, *args, **kwargs):
+    """Map module validation/lookup failures to concise tool errors without tracebacks."""
+    try:
+        return function(*args, **kwargs)
+    except (ValueError, FileNotFoundError, RuntimeError, KeyError, TypeError) as exc:
+        raise ToolError(f'{type(exc).__name__}: {exc}') from None
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_media_jobs() -> dict[str, object]:
+    """List media jobs that hold rendered WAVs: job id, master present, channel labels.
+
+    A job is a folder <media root>/<job>/wav/ with master.wav and "NN - Name.wav"
+    channel files (the tracker's separate-channel WAV export naming).
+    """
+    def collect():
+        base = media.root()
+        jobs = []
+        for folder in sorted(base.iterdir()) if base.is_dir() else []:
+            try:
+                inventory = media.wav_inventory(folder.name)
+            except (ValueError, FileNotFoundError):
+                continue
+            jobs.append(dict(job=folder.name, master=inventory['master'] is not None,
+                             channels=[media.channel_label(p) for p in inventory['channels']]))
+        return {'media_root': str(base), 'jobs': jobs}
+    return media_call(collect)
+
+
+@server.tool(annotations=MEDIA_START)
+def dnft_oscilloscope_start(job: JobID, options: dict[str, Any] | None = None) -> dict[str, object]:
+    """Start a corrscope oscilloscope video render of a job's WAVs in the background.
+
+    Returns immediately; poll dnft_oscilloscope_status. Writes only under the job's
+    video/ folder. options (all optional, strict): name, width 320..3840, height
+    240..2160, fps 30|60, layout {orientation v|h, ncols or nrows 1..8} (default
+    adapts to channel count), line_width 0.5..6, palette nes|mono or colors
+    ['#rrggbb' per channel], labels [per channel], channels [zero-based subset],
+    begin_time/end_time seconds, label_size 8..72, include_master_audio bool,
+    background '#rrggbb' | {gradient: [c1, c2], direction: vertical|horizontal} |
+    {image: file name inside <job>/assets/}. See docs/mcp-oscilloscope.md.
+    Runs the bundled corrscope under Wine; expect roughly real time or slower.
+    """
+    return media_call(oscilloscope.start, job, options or {})
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_oscilloscope_status(job: JobID) -> dict[str, object]:
+    """Read the oscilloscope task state; when done, the video path and size."""
+    return media_call(oscilloscope.status, job)
+
+
+@server.tool(annotations=MEDIA_START)
+def dnft_audio_analysis_start(job: JobID, options: dict[str, Any] | None = None) -> dict[str, object]:
+    """Start background signal analysis of a job's WAVs so an agent can "listen".
+
+    This is signal analysis, not hearing: levels (peak/RMS dBFS), clipping,
+    silence ranges, loudness over time and detected note events (tracker note
+    names with start/end seconds and cents) per pitched channel; Noise, DPCM and
+    the master mix get no pitch track. Triangle sounds one octave below its
+    written note. Row time = 2.5 * speed / tempo seconds. Poll
+    dnft_audio_analysis_status, page events with dnft_audio_analysis_report.
+    options (strict): channels [zero-based], start/end seconds, bucket seconds
+    0.1..5, min_event_ms 10..1000, max_events 1..2000, silence_db -90..-20.
+    See docs/mcp-audio-analysis.md.
+    """
+    return media_call(analysis.start, job, options or {})
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_audio_analysis_status(job: JobID) -> dict[str, object]:
+    """Read the analysis task state; when done, a short per-file summary."""
+    return media_call(analysis.status, job)
+
+
+@server.tool(annotations=READ_ONLY)
+def dnft_audio_analysis_report(job: JobID, channel: int | Literal['master'] | None = None,
+                               start: float | None = None, end: float | None = None,
+                               max_events: Annotated[int, Field(ge=1, le=2000)] = 100) -> dict[str, object]:
+    """Read a bounded slice of a finished analysis report; follow next_start to page."""
+    return media_call(analysis.report, job, channel=channel, start=start, end=end, max_events=max_events)
 
 
 if __name__ == "__main__":
