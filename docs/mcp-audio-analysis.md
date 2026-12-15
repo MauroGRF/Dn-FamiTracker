@@ -69,12 +69,12 @@ All times are seconds from the start of the file. Levels are dBFS: 0 is full sca
 | Silence | `silence.ranges`, `silence.percent` | Stretches of at least 0.25 s whose 10 ms RMS stays under `silence_db`. An unexpected silence on a channel usually means a missing note, an early note cut (`---`), volume 0, or a pattern that was not placed in the frame. |
 | Loudness | `loudness.rms_dbfs` | RMS per bucket, starting at `loudness.start`. Use it to find sections that are too loud or too quiet, and fades. |
 | Onsets | `onsets` (master only) | Number of energy rises of at least 6 dB, at least 50 ms apart. It is a rough measure of how busy the mix is, not a beat tracker. |
-| Notes | `pitch.events` | Detected notes: `note` (tracker style, `A-4`, `C#4`), `midi` (A-4 = 69 = 440 Hz), `start`, `end`, `cents` (mean offset from the nearest semitone), and `conf` (0..1). |
+| Notes | `pitch.events` | Detected notes: `note` (tracker octave numbers: 440 Hz is `A-3`, `Source/SoundGen.cpp:538`, so a pulse note matches the pattern text at default tuning), `midi` (standard MIDI number: 440 Hz = 69), `start`, `end`, `cents` (mean offset from the nearest semitone), and `conf` (0..1). |
 
 Channel-specific notes:
 
 - **Pulse 1/2**: pitch is reliable at every duty cycle, including 12.5%. Volume envelopes appear in the loudness buckets. Short notes or arpeggios below `min_event_ms` are dropped, so lower it to see fast arpeggios (`0xy`).
-- **Triangle**: it has no volume control, so its RMS stays constant while it plays. A note ends only on a note cut or a release. It uses the same period table as the pulse channels (`Source/SoundGen.cpp:552-553`), but its 32-step sequencer sounds **one octave below the written note**: a written `A-4` is detected as `A-3`. Subtract 12 from the written MIDI number before you compare. The 4-bit stepped waveform still yields a correct pitch.
+- **Triangle**: it has no volume control, so its RMS stays constant while it plays. A note ends only on a note cut or a release. It uses the same period table as the pulse channels (`Source/SoundGen.cpp:552-553`), but its 32-step sequencer sounds **one octave below the written note**: a written `A-3` is detected as `A-2`. Subtract 12 from the written MIDI number before you compare. The 4-bit stepped waveform still yields a correct pitch.
 - **Noise**: it has no musical pitch, so pitch analysis is skipped and the report has `pitch: null` with a reason. Use loudness and silence to check its rhythm.
 - **DPCM**: sample playback, so pitch is skipped. Levels and silence still apply.
 - **Master**: polyphonic, so pitch is skipped. Read the pitch of each channel file instead.

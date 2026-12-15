@@ -82,7 +82,7 @@ class PitchTests(AnalysisTestCase):
         ch = self.channel(self.analyze('sine'), 0)
         events = ch['pitch']['events']
         self.assertEqual(len(events), 1, events)
-        self.assertEqual(events[0]['note'], 'A-4')
+        self.assertEqual(events[0]['note'], 'A-3')
         self.assertEqual(events[0]['midi'], 69)
         self.assertLess(abs(events[0]['cents']), 15)
         self.assertAlmostEqual(events[0]['start'], 0.0, delta=0.02)
@@ -93,17 +93,17 @@ class PitchTests(AnalysisTestCase):
         self.job('seq', {'00 - Pulse 1.wav': samples})
         ch = self.channel(self.analyze('seq'), 0)
         events = ch['pitch']['events']
-        self.assertEqual([e['note'] for e in events], ['C-4', 'E-4'], events)
+        self.assertEqual([e['note'] for e in events], ['C-3', 'E-3'], events)
         for event, (start, end) in zip(events, [(0.0, 0.5), (0.8, 1.3)]):
             self.assertAlmostEqual(event['start'], start, delta=0.02)
             self.assertAlmostEqual(event['end'], end, delta=0.02)
         ranges = ch['silence']['ranges']
         self.assertTrue(any(abs(s - 0.5) < 0.03 and abs(e - 0.8) < 0.03 for s, e in ranges), ranges)
 
-    def test_square_220_is_a3_without_octave_error(self):
+    def test_square_220_is_a2_without_octave_error(self):
         self.job('square', {'01 - Pulse 2.wav': tone(220, 1.0, square=True, amp=0.4)})
         events = self.channel(self.analyze('square'), 0)['pitch']['events']
-        self.assertEqual([e['note'] for e in events], ['A-3'], events)
+        self.assertEqual([e['note'] for e in events], ['A-2'], events)
 
     def test_noise_channel_has_no_pitch(self):
         rng = np.random.default_rng(1)
@@ -128,10 +128,10 @@ class PitchTests(AnalysisTestCase):
         self.assertAlmostEqual(events[0]['start'], 0.32, delta=0.02)
 
     def test_note_names_are_tracker_style(self):
-        self.assertEqual(analysis.note_name(69), 'A-4')
-        self.assertEqual(analysis.note_name(61), 'C#4')
-        self.assertEqual(analysis.note_name(60), 'C-4')
-        self.assertEqual(analysis.note_name(107), 'B-7')
+        self.assertEqual(analysis.note_name(69), 'A-3')
+        self.assertEqual(analysis.note_name(61), 'C#3')
+        self.assertEqual(analysis.note_name(60), 'C-3')
+        self.assertEqual(analysis.note_name(107), 'B-6')
 
 
 class LevelTests(AnalysisTestCase):
@@ -180,13 +180,13 @@ class FormatTests(AnalysisTestCase):
         self.job('stereo', {'00 - Pulse 1.wav': tone(440, 0.5)}, nch=2)
         ch = self.channel(self.analyze('stereo'), 0)
         self.assertEqual(ch['format']['channels'], 2)
-        self.assertEqual(ch['pitch']['events'][0]['note'], 'A-4')
+        self.assertEqual(ch['pitch']['events'][0]['note'], 'A-3')
 
     def test_8_bit_is_accepted(self):
         self.job('eight', {'00 - Pulse 1.wav': tone(440, 0.5)}, width=1)
         ch = self.channel(self.analyze('eight'), 0)
         self.assertEqual(ch['format']['sample_width'], 1)
-        self.assertEqual(ch['pitch']['events'][0]['note'], 'A-4')
+        self.assertEqual(ch['pitch']['events'][0]['note'], 'A-3')
 
     def test_24_bit_is_a_clear_error_not_a_crash(self):
         self.job('deep', {'00 - Pulse 1.wav': tone(440, 0.5)}, width=3)
@@ -198,7 +198,7 @@ class FormatTests(AnalysisTestCase):
         self.job('rate', {'00 - Pulse 1.wav': tone(440, 0.5, sr=48000)}, sr=48000)
         ch = self.channel(self.analyze('rate'), 0)
         self.assertEqual(ch['format'], {'sample_rate': 48000, 'channels': 1, 'sample_width': 2, 'duration': 0.5})
-        self.assertEqual(ch['pitch']['events'][0]['note'], 'A-4')
+        self.assertEqual(ch['pitch']['events'][0]['note'], 'A-3')
 
 
 class OptionTests(AnalysisTestCase):
@@ -230,7 +230,7 @@ class OptionTests(AnalysisTestCase):
 class PagingTests(AnalysisTestCase):
     def setUp(self):
         super().setUp()
-        notes = [440.0, 493.88] * 10  # A-4 / B-4, 0.1 s on + 0.1 s off -> 20 events over 4 s.
+        notes = [440.0, 493.88] * 10  # A-3 / B-3, 0.1 s on + 0.1 s off -> 20 events over 4 s.
         self.job('many', {'00 - Pulse 1.wav': np.concatenate([np.concatenate([tone(f, 0.1), silence(0.1)])
                                                               for f in notes])})
 
@@ -285,7 +285,7 @@ class AsyncTests(AnalysisTestCase):
         self.assertEqual(current['status'], 'done', current)
         summary = {f['id']: f for f in current['summary']}
         self.assertEqual(summary[0]['label'], 'Pulse 1')
-        self.assertEqual(summary[0]['first_events'][0]['note'], 'A-4')
+        self.assertEqual(summary[0]['first_events'][0]['note'], 'A-3')
         self.assertEqual(summary[1]['pitch_skipped'][:5], 'Noise')
         self.assertIn('master', summary)
         self.assertTrue((media.job_dir('async') / 'analysis' / 'report.json').is_file())

@@ -29,7 +29,7 @@ SILENCE_MIN = 0.25           # seconds below silence_db to report a silence rang
 SILENCE_WINDOW = 0.01        # RMS window for silence detection
 GATE_WINDOW = 0.02           # RMS window deciding whether a pitch frame is sounding
 HOP = 0.01                   # pitch frame hop
-F_MIN, F_MAX = 27.5, 4200.0  # pitch search range (A-0 .. above C-8)
+F_MIN, F_MAX = 27.5, 4200.0  # pitch search range (tracker A--1 .. above C-7)
 YIN_THRESHOLD = 0.15
 MIN_CONFIDENCE = 0.8
 MAX_RANGES = 100
@@ -201,8 +201,8 @@ def onsets(x, rate, threshold_db):
 # ---------------------------------------------------------------- pitch
 
 def note_name(midi):
-    """Tracker-style name: 69 -> "A-4", 61 -> "C#4"."""
-    return f'{NAMES[midi % 12]}{midi // 12 - 1}'
+    """Name with the tracker's octave numbers, where 440 Hz is A-3: 69 -> "A-3"."""
+    return f'{NAMES[midi % 12]}{midi // 12 - 2}'
 
 
 def yin_track(x, rate, threshold_db):

@@ -101,7 +101,7 @@ class MediaMCPTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(done['status'], 'done', done)
             error, report = await self.call(client, 'dnft_audio_analysis_report', {'job': 'song', 'channel': 0})
             self.assertFalse(error, report)
-            self.assertIn('A-4', json.dumps(report))
+            self.assertIn('A-3', json.dumps(report))
 
     async def test_invalid_inputs_are_tool_errors(self):
         async with self.session(None, None) as client:
