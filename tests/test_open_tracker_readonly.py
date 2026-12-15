@@ -8,6 +8,7 @@ from pathlib import Path
 import runpy
 import shlex
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -19,6 +20,11 @@ SCRIPT = TOOLS / 'open_tracker_readonly.py'
 
 
 class OpenTrackerTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.media = Path(scratch.name).resolve() / 'agent media'
+
     def run_launcher(self, args):
         config = {'port': 43210, 'token': 'ab' * 32}
         original_config = copy.deepcopy(config)
@@ -26,6 +32,8 @@ class OpenTrackerTests(unittest.TestCase):
             'HOME': '/desktop/home', 'XDG_RUNTIME_DIR': '/desktop/runtime',
             'WINEPREFIX': '/desktop/prefix', 'PULSE_SERVER': 'unix:/desktop/pulse',
             'DISPLAY': ':42', 'OTHER': 'preserved',
+            'DNFT_MEDIA_ROOT': str(self.media), 'DNFT_AGENT_MEDIA_DIR': 'C:\\stale',
+            'dnft_agent_media_dir': 'C:\\stale-too',
             'DNFT_BRIDGE_PORT': '1234', 'dnft_bridge_port': '2345',
             'DNFT_BRIDGE_TOKEN': 'stale', 'dnft_bridge_token': 'also-stale',
             'DNFT_BRIDGE_ALLOW_WRITE': '0' if args else '1',
@@ -53,13 +61,16 @@ class OpenTrackerTests(unittest.TestCase):
         expected = dnft_bridge_config.bridge_environment(config, {
             key: value for key, value in inherited.items()
             if key.upper() not in {'DNFT_BRIDGE_PORT', 'DNFT_BRIDGE_TOKEN',
-                                   'DNFT_BRIDGE_ALLOW_WRITE'}
+                                   'DNFT_BRIDGE_ALLOW_WRITE', 'DNFT_AGENT_MEDIA_DIR'}
         })
+        # Renders need the fixed media root in both modes; stale values never leak.
+        expected['DNFT_AGENT_MEDIA_DIR'] = 'Z:' + str(self.media).replace('/', '\\')
+        self.assertTrue(self.media.is_dir())
         if allow_write:
             expected['DNFT_BRIDGE_ALLOW_WRITE'] = '1'
         execute.assert_called_once_with(
             'wine', ['wine', str(TOOLS.parent /
-                               'artifacts/mcp-frame-batches/8388aaf6/candidate/app/Dn-FamiTracker.exe')],
+                               'artifacts/mcp-audio-render/340a576b/candidate/app/Dn-FamiTracker.exe')],
             expected)
 
     def test_default_preserves_desktop_and_removes_inherited_bridge_settings(self):
@@ -85,7 +96,7 @@ class OpenTrackerTests(unittest.TestCase):
         code, stdout, stderr, load, execute, _, _ = self.run_launcher(['--help'])
         self.assertEqual(code, 0)
         self.assertEqual(stderr, '')
-        self.assertIn('structural frame-batch candidate 8388aaf6', stdout)
+        self.assertIn('audio-render candidate 340a576b', stdout)
         self.assertIn('--allow-write', stdout)
         self.assertIn('read-only by default', stdout)
         self.assertIn('child native environment only', stdout)

@@ -16,14 +16,9 @@ import time
 
 from dnft_bridge_config import DEFAULT_CONFIG, ConfigError, bridge_environment, load_config
 import dnft_media
+from dnft_media import MEDIA_FLAG, wine_path
 
 ROOT = Path(__file__).resolve().parents[1]
-MEDIA_FLAG = "DNFT_AGENT_MEDIA_DIR"
-
-
-def wine_path(path):
-    """Wine maps the POSIX root to drive Z:."""
-    return "Z:" + str(path).replace("/", "\\")
 
 
 async def check_mcp(env, config):

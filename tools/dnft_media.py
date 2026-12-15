@@ -19,11 +19,17 @@ JOB_ID = re.compile(r'[a-z0-9][a-z0-9-]{0,47}')
 KIND = re.compile(r'[a-z][a-z0-9_]{0,31}')
 CHANNEL_WAV = re.compile(r'(\d{2}) - (.+)\.wav')
 LOG_TAIL = 2000
+MEDIA_FLAG = 'DNFT_AGENT_MEDIA_DIR'  # Read once by the native tracker at startup.
 _CHILDREN = {}  # pid -> Popen: polling reaps runners so they never linger as zombies.
 
 
 def root():
     return Path(os.environ.get('DNFT_MEDIA_ROOT') or REPO / 'artifacts' / 'agent-media').resolve()
+
+
+def wine_path(path):
+    """Wine maps the POSIX root to drive Z:."""
+    return "Z:" + str(path).replace("/", "\\")
 
 
 def job_id(value):
