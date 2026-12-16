@@ -55,7 +55,9 @@ void CN163::UpdateFilter(blip_eq_t eq)
 {
 	m_BlipN163.set_sample_rate(eq.sample_rate);
 	m_SynthN163.treble_eq(eq);
-	m_BlipN163.bass_freq(0);
+	// 0 keeps the rounding error of every step: after about two minutes the output reaches the
+	// 16-bit limit and the channel fades to silence. 1 Hz removes it and leaves the bass intact.
+	m_BlipN163.bass_freq(1);
 	m_CutoffHz = 12000;
 	RecomputeN163Filter();
 }
