@@ -61,7 +61,7 @@ class RenderMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_annotations_and_schema(self):
         async with self.session(None, None) as client:
             tools = {t.name: t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
-        self.assertEqual(len(tools), 28)
+        self.assertEqual(len(tools), 29)
         self.assertEqual(tools['dnft_render_wav']['annotations'],
                          dict(title=None, readOnlyHint=False, destructiveHint=False, idempotentHint=False,
                               openWorldHint=False))

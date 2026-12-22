@@ -70,7 +70,7 @@ class InspectionTests(unittest.IsolatedAsyncioTestCase):
     async def test_discovery_preserves_original_inspection_schemas(self):
         async with self.session(None, None) as client:
             tools = {t.name: t.model_dump(by_alias=True) for t in (await client.list_tools()).tools}
-            self.assertEqual(set(tools), set(TOOLS) | {'dnft_ping', 'dnft_status', 'dnft_edit_context', 'dnft_set_pitch', 'dnft_set_cell', 'dnft_frame_matrix', 'dnft_set_frame_pattern', 'dnft_insert_frame', 'dnft_set_cells', 'dnft_frame_context', 'dnft_edit_frames', 'dnft_media_jobs', 'dnft_oscilloscope_start', 'dnft_oscilloscope_status', 'dnft_audio_analysis_start', 'dnft_audio_analysis_status', 'dnft_audio_analysis_report', 'dnft_render_wav', 'dnft_render_status'})
+            self.assertEqual(set(tools), set(TOOLS) | {'dnft_ping', 'dnft_status', 'dnft_edit_context', 'dnft_set_pitch', 'dnft_set_cell', 'dnft_frame_matrix', 'dnft_set_frame_pattern', 'dnft_insert_frame', 'dnft_set_cells', 'dnft_frame_context', 'dnft_edit_frames', 'dnft_media_jobs', 'dnft_oscilloscope_start', 'dnft_oscilloscope_status', 'dnft_audio_analysis_start', 'dnft_audio_analysis_status', 'dnft_audio_analysis_report', 'dnft_render_wav', 'dnft_render_status', 'dnft_open'})
             for name, (_, args) in TOOLS.items():
                 schema = tools[name]['inputSchema']
                 self.assertEqual(set(schema['properties']), set(args))

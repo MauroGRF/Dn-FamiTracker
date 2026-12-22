@@ -18,7 +18,7 @@ GUIDE_POINTER='Noise and Triangle value rules are listed at the end.\n'
 ADDITIVE_VERBS={'frame_context','edit_frames','render_wav','render_status'}
 ADDITIVE_TOOLS={'dnft_frame_context','dnft_edit_frames','dnft_media_jobs','dnft_oscilloscope_start',
                 'dnft_oscilloscope_status','dnft_audio_analysis_start','dnft_audio_analysis_status',
-                'dnft_audio_analysis_report','dnft_render_wav','dnft_render_status'}
+                'dnft_audio_analysis_report','dnft_render_wav','dnft_render_status','dnft_open'}
 sys.dont_write_bytecode = True
 sys.path.insert(0,str(ROOT/'tools'))
 import dnft_mcp_inspection as inspection

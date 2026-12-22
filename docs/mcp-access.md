@@ -51,6 +51,15 @@ artifacts/mcp-venv/bin/python tools/dnft_mcp.py --help
 
 Use an existing environment rather than recreating it if this installation has already been prepared. The official SDK is pinned to `mcp==2.3.0`; the adapter uses its `MCPServer` API. The project-local environment has been installed with Python 3.14; Wine and the tracker do not need this SDK.
 
+## Let the agent open the tracker
+
+`dnft_open` starts the pinned tracker build through Wine on your desktop, so you do not need to open it first. It always opens **read-only**: to allow song edits, open the tracker yourself with `python3 tools/open_tracker_readonly.py --allow-write` or the editing shortcut.
+
+- `module` (optional) is a `.dnm`, `.0cc` or `.ftm` path relative to the modules folder, `artifacts/agent-modules/` by default. Set `DNFT_MODULES_DIR` in the MCP server's environment to use another folder. Paths and links that leave the folder are rejected.
+- It returns at once. `starting` means Wine was launched; poll `dnft_ping` and then `dnft_status`. `already_running` means a tracker process exists or the bridge port is in use, and nothing was opened or loaded.
+- It never closes the tracker, replaces the open module, or accepts an executable from the agent.
+- The MCP server needs access to your desktop session (`DISPLAY` or `WAYLAND_DISPLAY`).
+
 ## Start the tracker and connect your agent
 
 ### Current musical-inspection build

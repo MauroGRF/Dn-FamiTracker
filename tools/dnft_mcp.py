@@ -2,7 +2,8 @@
 """Dn-FamiTracker MCP server over stdio: inspection plus opt-in single-cell/pitch edits.
 
 Use --config PATH, or DNFT_BRIDGE_PORT and DNFT_BRIDGE_TOKEN in its environment.
-Start the bridge-enabled tracker separately; this adapter opens no listening port.
+Start the bridge-enabled tracker yourself or, read-only, with dnft_open; this
+adapter opens no listening port.
 """
 import argparse
 import json
@@ -31,6 +32,7 @@ import dnft_mcp_batch as batch
 import dnft_mcp_frame_batch as frame_batch
 import dnft_mcp_render as render
 import dnft_media as media
+import dnft_open as opener
 import dnft_oscilloscope as oscilloscope
 import dnft_audio_analysis as analysis
 
@@ -53,6 +55,9 @@ class ReadOnlyMCPServer(MCPServer):
         # The SDK otherwise ignores extra arguments on zero-parameter functions.
         if name in ("dnft_ping", "dnft_status", "dnft_render_status") and arguments:
             raise ToolError("This read-only tool accepts no arguments.")
+        if name == 'dnft_open' and (set(arguments) - {'module'}
+                                    or type(arguments.get('module')) not in (str, type(None))):
+            raise ToolError('dnft_open accepts only an optional module path; nothing opened.')
         if name in TOOL_OPERATIONS:
             try:
                 validate_arguments(TOOL_OPERATIONS[name], arguments)
@@ -700,6 +705,34 @@ def dnft_render_status() -> dict[str, object]:
     module was closed or replaced).
     """
     return query_render('render_status', {})
+
+
+@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                                       idempotent_hint=False, open_world_hint=False))
+def dnft_open(module: str | None = None) -> dict[str, object]:
+    """Open the tracker on the user's desktop, always read-only; one instance at most.
+
+    Use it when dnft_ping reports the bridge unavailable. module is an optional
+    .dnm, .0cc or .ftm path relative to the authorized modules folder; without it
+    the tracker opens an empty module. Returns at once: state starting (poll
+    dnft_ping, then dnft_status, for up to about 30 seconds) or already_running
+    (nothing was opened or loaded; the user may have opened it without the bridge).
+    Song edits stay disabled: only the user can open the tracker with editing
+    enabled. Never closes the tracker or replaces the module already open.
+    """
+    try:
+        if CONFIG is not None:
+            config = load_config(CONFIG)
+        else:
+            config = {'port': int(os.environ['DNFT_BRIDGE_PORT']), 'token': os.environ['DNFT_BRIDGE_TOKEN']}
+    except ConfigError as error:
+        raise ToolError(f'{error} (nothing opened)') from None
+    except (KeyError, ValueError):
+        raise ToolError('Bridge port or credential not configured; nothing opened.') from None
+    try:
+        return opener.start(config, module)
+    except (ValueError, OSError, RuntimeError) as error:
+        raise ToolError(f'Tracker not opened: {error}; nothing opened.') from None
 
 
 # Media tools work on rendered WAVs under the fixed media root, never the live song.
