@@ -9,7 +9,7 @@ import dnft_media
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Open audio-render candidate 340a576b read-only by default.',
+    parser = argparse.ArgumentParser(description='Open audio-render candidate dc24d1ca read-only by default.',
                                      allow_abbrev=False)
     parser.add_argument('--allow-write', action='store_true',
                         help='Permit writes in the child native environment only (default: read-only).')
@@ -28,7 +28,7 @@ def main():
         env[dnft_media.MEDIA_FLAG] = dnft_media.wine_path(media_root)
     except OSError:
         pass  # The tracker still opens; renders answer media_unavailable.
-    exe = repo / 'artifacts/mcp-audio-render/340a576b/candidate/app/Dn-FamiTracker.exe'
+    exe = repo / 'artifacts/mcp-audio-render/dc24d1ca/candidate/app/Dn-FamiTracker.exe'
     os.execvpe('wine', ['wine', str(exe)], env)
 
 

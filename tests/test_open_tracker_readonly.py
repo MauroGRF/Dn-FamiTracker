@@ -70,7 +70,7 @@ class OpenTrackerTests(unittest.TestCase):
             expected['DNFT_BRIDGE_ALLOW_WRITE'] = '1'
         execute.assert_called_once_with(
             'wine', ['wine', str(TOOLS.parent /
-                               'artifacts/mcp-audio-render/340a576b/candidate/app/Dn-FamiTracker.exe')],
+                               'artifacts/mcp-audio-render/dc24d1ca/candidate/app/Dn-FamiTracker.exe')],
             expected)
 
     def test_default_preserves_desktop_and_removes_inherited_bridge_settings(self):
@@ -96,7 +96,7 @@ class OpenTrackerTests(unittest.TestCase):
         code, stdout, stderr, load, execute, _, _ = self.run_launcher(['--help'])
         self.assertEqual(code, 0)
         self.assertEqual(stderr, '')
-        self.assertIn('audio-render candidate 340a576b', stdout)
+        self.assertIn('audio-render candidate dc24d1ca', stdout)
         self.assertIn('--allow-write', stdout)
         self.assertIn('read-only by default', stdout)
         self.assertIn('child native environment only', stdout)
