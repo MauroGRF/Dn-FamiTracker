@@ -13,3 +13,4 @@ S2. User (2026-12-14): "junto con lo que sera el propio GUI agentico para prompt
 ## Log
 L1. User request verbatim: "commitea. y si, deja como pendiente para la siguiente compilacion el formateo de los canales, junto con lo que sera el propio GUI agentico para prompts, no se que te parezca."
 L2. 2026-12-14 context: an adapter-only `noise: 0-15` field was rejected because a value sent to a pulse channel would silently become a pitched note (D-2 for noise A). Safe options: implicit channel-type read (breaks "no implicit reads") or native validation (needs build). Guide-only text change shipped instead; full Python suite 315/315 OK.
+L3. 2026-12-22 User verbatim: "noise por canal y GUI agentico creo que pueden ser en un mismo instante. lo de pro cerrar debemos atenderlo". T1 and T2 share the same native build; T2 still needs its product decisions before implementation. The open items of `mcp-audio-render.md` are closed first.
