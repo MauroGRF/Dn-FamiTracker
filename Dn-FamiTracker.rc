@@ -249,6 +249,7 @@ BEGIN
         MENUITEM "&Detune Settings...",         ID_MODULE_DETUNE
         MENUITEM "&Groove Settings",            ID_MODULE_GROOVE
         MENUITEM "&Bookmark Manager",           ID_MODULE_BOOKMARK
+        MENUITEM "&Agent Panel",                ID_MODULE_AGENT_PANEL
         MENUITEM "C&hannels",                   ID_MODULE_CHANNELS
         MENUITEM SEPARATOR
         POPUP "Clean&up"
@@ -1946,6 +1947,19 @@ BEGIN
     PUSHBUTTON      "Cancel",IDCANCEL,248,23,39,14
 END
 
+IDD_AGENT_PANEL DIALOGEX 0, 0, 300, 250
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Agent Panel"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    EDITTEXT        IDC_AGENT_TRANSCRIPT,7,7,286,165,ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL
+    EDITTEXT        IDC_AGENT_PROMPT,7,177,286,34,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL
+    LTEXT           "",IDC_AGENT_STATUS,7,215,286,8,SS_NOPREFIX
+    PUSHBUTTON      "New conversation",IDC_AGENT_NEW,7,229,72,14
+    PUSHBUTTON      "Stop",IDC_AGENT_STOP,187,229,50,14,WS_DISABLED
+    DEFPUSHBUTTON   "Send",IDOK,243,229,50,14,WS_DISABLED
+END
+
 IDD_BOOKMARKS DIALOGEX 0, 0, 325, 162
 STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Bookmark Manager"
@@ -3056,6 +3070,7 @@ STRINGTABLE
 BEGIN
     ID_EDIT_GOTO            "Go to the specified position in the current track\nGo To"
     ID_MODULE_BOOKMARK      "Open the bookmark settings dialog\nBookmark Manager"
+    ID_MODULE_AGENT_PANEL   "Ask your installed agent about the open song\nAgent Panel"
     ID_BOOKMARKS_TOGGLE     "Create or delete a bookmark on the current row\nToggle Bookmark"
     ID_BOOKMARKS_PREVIOUS   "Navigate to the previous bookmark\nPrevious Bookmark"
     ID_BOOKMARKS_NEXT       "Navigate to the next bookmark\nNext Bookmark"

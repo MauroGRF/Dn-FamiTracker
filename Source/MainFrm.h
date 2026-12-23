@@ -35,6 +35,7 @@
 #include "LocalAgentFrameBatch.h"
 #include "LocalAgentFramePattern.h"
 #include "LocalAgentFrameInsertion.h"
+#include "LocalAgentPanel.h"
 #include "LocalAgentRender.h"
 
 enum frame_edit_pos_t { 
@@ -63,6 +64,7 @@ class CFamiTrackerDoc;
 class CFrameEditor;
 class CGrooveDlg;		// // //
 class CBookmarkDlg;
+class CAgentPanelDlg;
 class CSwapDlg;
 
 class CMainFrame : public CFrameWnd
@@ -201,6 +203,7 @@ private:  // control bar embedded members
 	CGrooveDlg			*m_pGrooveDlg;			// // //
 	CFindDlg			*m_pFindDlg;			// // //
 	CBookmarkDlg		*m_pBookmarkDlg;		// // //
+	CAgentPanelDlg		*m_pAgentPanelDlg;
 	CPerformanceDlg		*m_pPerformanceDlg;		// // //
 
 	CLockedEdit			*m_pLockedEditSpeed;
@@ -225,6 +228,7 @@ private:  // control bar embedded members
 
 	History		*m_history;
 	std::shared_ptr<LocalAgentEdit::Lifetime> m_agentHistory;
+	LocalAgentPanel::Session m_agentPanel;	// Prompt queue for the external agent; UI thread only.
 	LocalAgentRender::Session m_agentRender;	// Agent WAV render; UI thread only.
 
 	int					m_iFrameEditorPos;
@@ -438,6 +442,7 @@ public:
 	afx_msg void OnModuleDuplicateCurrentPattern();
 	afx_msg void OnModuleGrooveSettings();
 	afx_msg void OnModuleBookmarkSettings();
+	afx_msg void OnModuleAgentPanel();
 	afx_msg void OnModuleEstimateSongLength();
 	afx_msg void OnTrackerPlayMarker();		// // // 050B
 	afx_msg void OnTrackerSetMarker();		// // // 050B

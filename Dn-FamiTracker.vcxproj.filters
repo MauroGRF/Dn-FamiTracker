@@ -576,6 +576,9 @@
     <ClCompile Include="Source\GotoDlg.cpp">
       <Filter>Source Files\Dialog Boxes</Filter>
     </ClCompile>
+    <ClCompile Include="Source\AgentPanelDlg.cpp">
+      <Filter>Source Files\Dialog Boxes</Filter>
+    </ClCompile>
     <ClCompile Include="Source\BookmarkDlg.cpp">
       <Filter>Source Files\Dialog Boxes</Filter>
     </ClCompile>
@@ -780,6 +783,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Source\LocalAgentFrameInsertionAction.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\AgentPanelDlg.h">
+      <Filter>Header Files\Dialog Boxes Headers</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\LocalAgentPanel.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Source\LocalAgentRender.h">

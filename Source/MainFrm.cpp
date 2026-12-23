@@ -66,6 +66,7 @@
 #include "GrooveDlg.h"		// // //
 #include "GotoDlg.h"		// // //
 #include "BookmarkDlg.h"	// // //
+#include "AgentPanelDlg.h"
 #include "SwapDlg.h"		// // //
 #include "SpeedDlg.h"		// // //
 #include "TransposeDlg.h"	// // //
@@ -110,6 +111,7 @@ CMainFrame::CMainFrame() :
 	m_pGrooveDlg(NULL),			// // //
 	m_pFindDlg(NULL),			// // //
 	m_pBookmarkDlg(NULL),		// // //
+	m_pAgentPanelDlg(NULL),
 	m_pPerformanceDlg(NULL),	// // //
 	m_pImageList(NULL),
 	m_pLockedEditSpeed(NULL),
@@ -156,6 +158,7 @@ CMainFrame::~CMainFrame()
 	SAFE_RELEASE(m_pGrooveDlg);			// // //
 	SAFE_RELEASE(m_pFindDlg);			// // //
 	SAFE_RELEASE(m_pBookmarkDlg);			// // //
+	SAFE_RELEASE(m_pAgentPanelDlg);
 	SAFE_RELEASE(m_pPerformanceDlg);		// // //
 	SAFE_RELEASE(m_pInstrumentList);
 	SAFE_RELEASE(m_pVisualizerWnd);
@@ -340,6 +343,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_COMMAND(ID_MODULE_DUPLICATECURRENTPATTERN, OnModuleDuplicateCurrentPattern)
 	ON_COMMAND(ID_MODULE_GROOVE, OnModuleGrooveSettings)
 	ON_COMMAND(ID_MODULE_BOOKMARK, OnModuleBookmarkSettings)
+	ON_COMMAND(ID_MODULE_AGENT_PANEL, OnModuleAgentPanel)
 	ON_COMMAND(ID_MODULE_ESTIMATESONGLENGTH, OnModuleEstimateSongLength)
 	ON_COMMAND(ID_TRACKER_PLAY_MARKER, OnTrackerPlayMarker)		// // // 050B
 	ON_COMMAND(ID_TRACKER_SET_MARKER, OnTrackerSetMarker)		// // // 050B
@@ -1947,6 +1951,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 	switch (nIDEvent) {
 		case LOCAL_AGENT_BRIDGE_TIMER: {
 			auto snapshot = [this](const LocalAgentInspection::Request &request) -> std::string {
+				// The prompt queue is independent of the document and its lock.
+				if (request.kind == LocalAgentInspection::Kind::Panel) return m_agentPanel.Handle(request.panel);
 				// Render verbs read the document like the GUI export does (no
 				// document lock held while CSoundGen starts a file).
 				if (request.kind == LocalAgentInspection::Kind::RenderWav || request.kind == LocalAgentInspection::Kind::RenderStatus)
@@ -1999,6 +2005,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 					",\"frame_count\":" + std::to_string(doc->GetFrameCount(track)) + "}";
 			};
 			LocalAgentBridge().Poll([&snapshot] { return snapshot(LocalAgentInspection::Request {}); }, snapshot);
+			m_agentPanel.Tick();
+			if (m_pAgentPanelDlg != NULL) m_pAgentPanelDlg->Update();
 			AgentRenderTick();	// Advance an agent WAV render; never waits for audio.
 			break;
 		}
@@ -2464,6 +2472,18 @@ void CMainFrame::OnModuleBookmarkSettings()		// // //
 	m_pBookmarkDlg->SetFocus();
 	m_pBookmarkDlg->SetManager(static_cast<CFamiTrackerDoc*>(GetActiveDocument())->GetBookmarkManager());
 	m_pBookmarkDlg->LoadBookmarks(m_iTrack);
+}
+
+void CMainFrame::OnModuleAgentPanel()
+{
+	if (m_pAgentPanelDlg == NULL) {
+		m_pAgentPanelDlg = new CAgentPanelDlg(m_agentPanel);
+		m_pAgentPanelDlg->Create(IDD_AGENT_PANEL, this);
+	}
+	if (!m_pAgentPanelDlg->IsWindowVisible())
+		m_pAgentPanelDlg->CenterWindow();
+	m_pAgentPanelDlg->ShowWindow(SW_SHOW);
+	m_pAgentPanelDlg->SetFocus();
 }
 
 void CMainFrame::OnModuleEstimateSongLength()		// // //

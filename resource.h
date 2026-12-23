@@ -127,6 +127,13 @@
 #define ID_CLONE_SEQUENCE               181
 #define IDS_DISABLE_SAVE                181
 #define ID_RECALL_CHANNEL_STATE         182
+#define IDD_AGENT_PANEL                 380
+#define IDC_AGENT_TRANSCRIPT            1900
+#define IDC_AGENT_PROMPT                1901
+#define IDC_AGENT_STATUS                1902
+#define IDC_AGENT_STOP                  1903
+#define IDC_AGENT_NEW                   1904
+#define ID_MODULE_AGENT_PANEL           33215
 #define IDS_BOOKMARK_EMPTY              182
 #define IDD_CONFIG_GENERAL              183
 #define IDS_POPULATE_PATTERNS           183
@@ -910,9 +917,9 @@
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        380
-#define _APS_NEXT_COMMAND_VALUE         33215
-#define _APS_NEXT_CONTROL_VALUE         1543
+#define _APS_NEXT_RESOURCE_VALUE        381
+#define _APS_NEXT_COMMAND_VALUE         33216
+#define _APS_NEXT_CONTROL_VALUE         1905
 #define _APS_NEXT_SYMED_VALUE           179
 #endif
 #endif

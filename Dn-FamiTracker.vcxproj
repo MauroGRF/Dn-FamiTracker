@@ -535,6 +535,7 @@
     <ClCompile Include="Source\APU\S5B.cpp" />
     <ClCompile Include="Source\Bookmark.cpp" />
     <ClCompile Include="Source\BookmarkCollection.cpp" />
+    <ClCompile Include="Source\AgentPanelDlg.cpp" />
     <ClCompile Include="Source\BookmarkDlg.cpp" />
     <ClCompile Include="Source\BookmarkManager.cpp" />
     <ClCompile Include="Source\ChannelFactory.cpp" />
@@ -763,6 +764,8 @@
     <ClInclude Include="Source\LocalAgentFramePatternAction.h" />
     <ClInclude Include="Source\LocalAgentFrameInsertion.h" />
     <ClInclude Include="Source\LocalAgentFrameInsertionAction.h" />
+    <ClInclude Include="Source\AgentPanelDlg.h" />
+    <ClInclude Include="Source\LocalAgentPanel.h" />
     <ClInclude Include="Source\LocalAgentRender.h" />
     <ClInclude Include="Source\LocalAgentCellBatch.h" />
     <ClInclude Include="Source\LocalAgentCellBatchAction.h" />
