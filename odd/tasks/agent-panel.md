@@ -5,15 +5,21 @@ Branch: `feat/agent-panel` on top of `feat/mcp-noise-value`. Delivery: ask-on-ri
 ## Specs
 S1. User: "lo que sera el propio GUI agentico para prompts". A panel inside the tracker to write prompts and read the agent's answers.
 S2. Architecture A, accepted by the user on 2026-12-23 ("si"): the panel is only a chat; a process on Linux runs the installed agent and touches the tracker through the MCP. The tracker holds no provider credentials and makes no Internet request for this.
-S3. The agent gets only the tracker's MCP tools: no shell, file or web tools. Song edits still need the tracker opened with editing enabled by the user.
+S3. The agent gets only the tracker's MCP tools: no shell, file or web tools. An agent that cannot be limited this way (Codex) runs without write access to the user's files; the user accepts that it may read and send content to its provider (L9). Song edits still need the tracker opened with editing enabled by the user.
 S4. The user can stop a running request and start a new conversation. A vanished helper never leaves the panel waiting forever.
-Assumptions (not requested, open to change): Claude Code is the only agent in the first version; the panel is a separate window opened from the Module menu; conversations are not stored in the module; the launchers start the helper, which spends nothing until a prompt is sent.
+S5. User: "poder cambiar entre llms tambein es viable. no quiero depender solo de claude"; "y antigravity y pi tmb". The panel offers the installed agents.
+S6. User: "el panel es poco intuitivo en cuanto a diseño"; accepted direction: two labelled areas, who is speaking, readable activity, visible state, resizable window that keeps the scroll position.
+S7. User: "lo del consumo si suena algo critico". Global user instructions are not resent with every panel request.
+Assumptions (not requested, open to change): the panel is a separate window opened from the Module menu; conversations are not stored in the module; the launchers start the helper, which spends nothing until a prompt is sent.
 
 ## Tasks
 - T1 | S1, S2, S4 | inline | done, 11/11 | Portable panel session (`Source/LocalAgentPanel.h`), bridge verbs, native tests, protocol docs.
 - T2 | S2, S3, S4 | inline | done, 16/16 plus a real agent run (L3, L4) | Helper `tools/dnft_agent_panel.py`, launcher start, tests, guide.
 - T3 | S1, S4 | inline | done, built by CI (L5) | MFC dialog, menu entry, project registration.
 - T4 | S1-S4 | build done, live acceptance pending | Windows build and live acceptance together with the noise value.
+- T5 | S5, S7 | inline | done, native 14/14, helper 19/19, both real agents (L9) | Agent selection; Claude Code and Codex adapters.
+- T6 | S6 | inline | code done, type-checked with MinGW and an MFC stub | Window redesign.
+- T7 | S5 | pending | Antigravity, OpenCode and Pi adapters, each after its confinement is checked.
 
 ## Log
 L1. 2026-12-23 User verbatim: "mientras tanto, empecemos con el noise por canal y GUI agentico". Then, to "¿Vamos con la A?": "si".
@@ -29,3 +35,5 @@ L8. 2026-12-23 Agent trials, one restricted prompt each, without a connection to
 - OpenCode 2.1.4: its default model answered 403, subscription ended. Confinement not tested.
 - Antigravity CLI 1.5.9: installed. Documented allow/deny rules cover MCP tools per server, and --settings is per session; not run.
 - Pi: not on PATH. Its README and usage guide do not mention MCP; it would probably need an extension.
+L9. 2026-12-23 User verbatim: "esta bien no importa que mande ese contenido a openai. lo del consumo si suena algo critico x,d". Cause: Codex resends the 107 KB global AGENTS.md on every turn and has no setting to skip it. In a bubblewrap namespace without it and with unused features off, a minimal request went from 131485 to 10410 input tokens; real panel questions used 10727 and 14747. The namespace also hides the home folder, so Codex could not read a file there. AGENTS.md, auth.json and config.toml unchanged by hash.
+L10. 2026-12-23 Evidence for T5 and T6: 435 tests by module; one MCP start timed out while Wine was also starting and its module passed alone (10/10). frame_batch_compat PASS. The dialog template was rendered in a private Wine prefix and reviewed; resizing and scrolling need the real build. Risk item 2 (agent permissions): independent verifier requested for the Codex sandbox.

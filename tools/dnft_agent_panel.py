@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Run the user's Claude Code for prompts typed in the tracker's Agent panel.
+"""Run the user's own coding agent for prompts typed in the tracker's Agent panel.
 
 Polls the local bridge; nothing is spent until the user sends a prompt. The agent
 gets the tracker's MCP tools only: no shell, files, web, plugins or user settings.
 Song edits stay disabled unless the user opened the tracker with editing enabled.
-DNFT_PANEL_MODEL optionally selects the model.
+DNFT_PANEL_MODEL and DNFT_PANEL_CODEX_MODEL optionally select the model of Claude Code
+and Codex.
 """
 import argparse
+from collections import namedtuple
 import fcntl
 import json
 import os
@@ -19,7 +21,6 @@ import subprocess
 import sys
 import threading
 import time
-import uuid
 
 import dnft_media
 from dnft_bridge_config import ConfigError, load_config
@@ -94,6 +95,9 @@ class Bridge:
             raise Rejected('size')
         return data.decode('utf-8', 'replace')
 
+    def activity(self, identity, text):
+        self.send(f'panel_activity {identity} {text.encode("ascii").hex()}')
+
     def text(self, identity, text):
         clean = ''.join(c for c in text.replace('\r\n', '\n') if c in '\t\n' or (c >= ' ' and c != '\x7f'))
         data = clean.encode('utf-8', 'replace')
@@ -106,35 +110,133 @@ class Bridge:
             data = data[end:]
 
 
-def command(program, work, session, resume, model=None):
-    argv = [program, '-p', '--restricted', '--tools', '', '--strict-mcp-config', '--mcp-config', str(work / 'mcp.json'),
-            '--allowedTools', f'mcp__{SERVER}', '--disallowedTools', f'mcp__{SERVER}__dnft_open',
-            '--disable-slash-commands', '--system-prompt', SYSTEM_PROMPT, '--output-format', 'stream-json', '--verbose',
-            '--resume' if resume else '--session-id', session]
-    return argv + (['--model', model] if model else [])
+# What one line of agent output means for the panel. error: '' on success, set only when done.
+Step = namedtuple('Step', 'text activity session done error', defaults=('', '', None, False, ''))
+
+
+def activity(tool):
+    tool = str(tool).rsplit('__', 1)[-1]
+    if tool.startswith(('dnft_set_', 'dnft_edit_frames', 'dnft_insert_')):
+        return 'Editing the song'
+    if tool.startswith(('dnft_render_', 'dnft_audio_', 'dnft_oscilloscope_', 'dnft_media_')):
+        return 'Working with audio'
+    return 'Reading the song'
+
+
+class Claude:
+    name = 'Claude Code'
+
+    def __init__(self, program='claude'):
+        self.program = program
+
+    def available(self):
+        return shutil.which(self.program) is not None
+
+    def command(self, work, session):
+        """Arguments for one answer; session continues an earlier conversation."""
+        argv = [shutil.which(self.program), '-p', '--restricted', '--tools', '', '--strict-mcp-config',
+                '--mcp-config', str(work / 'mcp.json'), '--allowedTools', f'mcp__{SERVER}',
+                '--disallowedTools', f'mcp__{SERVER}__dnft_open', '--disable-slash-commands',
+                '--system-prompt', SYSTEM_PROMPT, '--output-format', 'stream-json', '--verbose']
+        if session:
+            argv += ['--resume', session]
+        model = os.environ.get('DNFT_PANEL_MODEL')
+        return argv + (['--model', model] if model else [])
+
+    def read(self, event):
+        if event.get('type') == 'result':
+            error = str(event.get('result') or 'The agent stopped with an error.') if event.get('is_error') else ''
+            return Step(session=event.get('session_id'), done=True, error=error)
+        if event.get('type') != 'assistant':
+            return Step()
+        text, tool = '', ''
+        message = event.get('message')
+        content = message.get('content') if type(message) is dict else None
+        for part in content if type(content) is list else []:
+            if type(part) is not dict:
+                continue
+            if part.get('type') == 'text' and str(part.get('text') or '').strip():
+                text += str(part['text']).strip() + '\n'
+            elif part.get('type') == 'tool_use':
+                tool = activity(part.get('name'))
+        return Step(text=text, activity=tool)
+
+
+class Codex:
+    """Codex cannot be limited to one MCP server, so it runs in a namespace without the
+    user's files. That also leaves out the global AGENTS.md, which is resent on every turn."""
+    name = 'Codex'
+    OFF = ('shell_tool', 'unified_exec', 'apps', 'browser_use', 'computer_use', 'multi_agent', 'goals',
+           'image_generation', 'view_image', 'plugins', 'remote_plugin', 'hooks', 'sleep_tool', 'skill_search',
+           'tool_suggest')
+
+    def __init__(self, program='codex'):
+        self.program = program
+
+    def available(self):
+        return shutil.which(self.program) is not None and shutil.which('bwrap') is not None
+
+    def sandbox(self, work, program):
+        home = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex').resolve()
+        media = dnft_media.root()
+        media.mkdir(parents=True, exist_ok=True)
+        argv = [shutil.which('bwrap'), '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
+                '--tmpfs', '/tmp', '--tmpfs', str(Path.home())]
+        for path in (sys.base_prefix, program.resolve().parent, REPO):
+            argv += ['--ro-bind', str(path), str(path)]
+        for path in (home, work.resolve(), media):  # Sessions and login; panel state; renders.
+            argv += ['--bind', str(path), str(path)]
+        empty = work.resolve() / 'empty.md'
+        empty.write_text('')
+        for name in ('AGENTS.md', 'AGENTS.override.md'):
+            if (home / name).exists() and (home / name).resolve().parent == home:
+                argv += ['--ro-bind', str(empty), str((home / name).resolve())]
+        # No PID namespace: audio jobs started by a tool must outlive the answer.
+        return argv + ['--chdir', str(work.resolve())]
+
+    def command(self, work, session):
+        program = Path(shutil.which(self.program))
+        server = json.loads((work / 'mcp.json').read_text())['mcpServers'][SERVER]
+        (work / 'instructions.md').write_text(SYSTEM_PROMPT)
+        prefix = f'mcp_servers.{SERVER}.'
+        settings = {
+            'web_search': 'disabled', 'approval_policy': 'never', 'agents.enabled': False,
+            'model_instructions_file': str(work.resolve() / 'instructions.md'), 'skills.include_instructions': False,
+            'include_permissions_instructions': False, 'include_apps_instructions': False,
+            'include_collaboration_mode_instructions': False, prefix + 'command': server['command'],
+            prefix + 'args': server['args'], prefix + 'default_tools_approval_mode': 'approve',
+            prefix + 'disabled_tools': ['dnft_open'], **{f'features.{name}': False for name in self.OFF}}
+        if os.environ.get('DNFT_MEDIA_ROOT'):
+            settings[prefix + 'env.DNFT_MEDIA_ROOT'] = os.environ['DNFT_MEDIA_ROOT']
+        argv = self.sandbox(work, program) + [str(program.resolve()), 'exec', '--ignore-user-config', '--ignore-rules',
+                                              '--skip-git-repo-check', '-s', 'read-only', '--json']
+        for key, value in settings.items():
+            argv += ['-c', f'{key}={json.dumps(value, ensure_ascii=False)}']  # JSON scalars and arrays are valid TOML.
+        model = os.environ.get('DNFT_PANEL_CODEX_MODEL')
+        return argv + (['-m', model] if model else []) + (['resume', session] if session else []) + ['-']
+
+    def read(self, event):
+        kind, item = event.get('type'), event.get('item')
+        item = item if type(item) is dict else {}
+        if kind == 'thread.started':
+            return Step(session=event.get('thread_id'))
+        if kind == 'turn.completed':
+            return Step(done=True)
+        if kind == 'turn.failed':
+            error = event.get('error')
+            return Step(done=True, error=str(type(error) is dict and error.get('message') or
+                                             'The agent stopped with an error.'))
+        if kind == 'item.started' and item.get('type') == 'mcp_tool_call':
+            return Step(activity=activity(item.get('tool')))
+        if kind == 'item.completed' and item.get('type') == 'agent_message' and str(item.get('text') or '').strip():
+            return Step(text=str(item['text']).strip() + '\n')
+        return Step()
 
 
 def agent_environment():
     # The credential and the edit opt-in stay out; the media folder must match the tracker's.
     return {key: value for key, value in os.environ.items() if key == 'DNFT_MEDIA_ROOT' or
             not (key.upper().startswith('DNFT_') or key.startswith(NESTED))}
-
-
-def describe(event):
-    """Panel text for one stream event: answers in full, tool calls by name."""
-    if event.get('type') != 'assistant':
-        return ''
-    text = ''
-    message = event.get('message')
-    content = message.get('content') if type(message) is dict else None
-    for part in content if type(content) is list else []:
-        if type(part) is not dict:
-            continue
-        if part.get('type') == 'text' and str(part.get('text') or '').strip():
-            text += str(part['text']).strip() + '\n'
-        elif part.get('type') == 'tool_use':
-            text += '[' + str(part.get('name', '')).rsplit('__', 1)[-1] + ']\n'
-    return text
 
 
 class Agent:
@@ -145,7 +247,7 @@ class Agent:
         try:
             self.process = subprocess.Popen(argv, cwd=work, env=agent_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                             stderr=self.log, start_new_session=True)
-        except OSError:
+        except (OSError, TypeError):
             self.log.close()
             raise
         threading.Thread(target=self.read, args=(prompt,), daemon=True).start()
@@ -187,29 +289,28 @@ class Agent:
 
 
 class Helper:
-    def __init__(self, bridge, work, program='claude'):
-        self.bridge, self.work, self.program = bridge, work, program
-        self.conversation = self.session = None
-        self.resume = False
+    def __init__(self, bridge, work, agents=None):
+        self.bridge, self.work = bridge, work
+        self.agents = [agent for agent in agents or (Claude(), Codex()) if agent.available()]
+        self.conversation = self.session = self.announced = None
 
     def answer(self, state):
         identity = state['id']
         prompt = self.bridge.prompt(identity, state['size'])
         self.bridge.send(f'panel_start {identity}')
-        conversation = state['instance'], state['conversation']
-        if conversation != self.conversation or self.session is None:
-            self.conversation, self.session, self.resume = conversation, str(uuid.uuid4()), False
-        # Kept only after a complete answer: an interrupted session cannot be reused or trusted.
-        session, resume, self.session = self.session, self.resume, None
-        program = shutil.which(self.program)
-        if program is None:
-            self.bridge.text(identity, 'Claude Code was not found. Install it and sign in, then try again.\n')
+        conversation = state['instance'], state['conversation'], state['agent']
+        if conversation != self.conversation:
+            self.conversation, self.session = conversation, None
+        # Kept only after a complete answer: an interrupted session cannot be trusted.
+        session, self.session = self.session, None
+        if state['agent'] >= len(self.agents):
+            self.bridge.text(identity, 'No supported agent was found. Install Claude Code or Codex and sign in.\n')
             return self.bridge.retry(f'panel_end {identity} failed')
+        adapter = self.agents[state['agent']]
         try:
-            agent = Agent(command(program, self.work, session, resume, os.environ.get('DNFT_PANEL_MODEL')),
-                          self.work, prompt)
-        except OSError:
-            self.bridge.text(identity, 'Claude Code could not be started.\n')
+            agent = Agent(adapter.command(self.work, session), self.work, prompt)
+        except (OSError, TypeError):  # TypeError: the program was removed meanwhile.
+            self.bridge.text(identity, f'{adapter.name} could not be started.\n')
             return self.bridge.retry(f'panel_end {identity} failed')
         outcome, result, seen = 'failed', None, time.monotonic()
         try:
@@ -220,11 +321,14 @@ class Helper:
                     event = {}
                 if event is None:
                     break
-                if event.get('type') == 'result':
-                    result = event
-                if text := describe(event):
-                    self.bridge.text(identity, text)
-                if result is not None:
+                step = adapter.read(event)
+                session = step.session or session
+                if step.text:
+                    self.bridge.text(identity, step.text)
+                if step.activity:
+                    self.bridge.activity(identity, step.activity)
+                if step.done:
+                    result = step
                     break  # Do not wait for children that keep the output open.
                 try:
                     now = self.bridge.send('panel_poll')
@@ -241,10 +345,10 @@ class Helper:
             if outcome != 'cancelled':
                 if result is None:
                     self.bridge.text(identity, f'The agent stopped unexpectedly. Details: {self.work / "agent.log"}\n')
-                elif result.get('is_error'):
-                    self.bridge.text(identity, str(result.get('result') or 'The agent stopped with an error.') + '\n')
+                elif result.error:
+                    self.bridge.text(identity, result.error + '\n')
                 else:
-                    outcome, self.session, self.resume = 'done', session, True
+                    outcome, self.session = 'done', session
             if outcome != 'done':
                 self.bridge.text(identity, 'The next message starts without the earlier context.\n')
         finally:
@@ -258,6 +362,11 @@ class Helper:
             try:
                 state = self.bridge.send('panel_poll')
                 deadline = time.monotonic() + GONE_WAIT
+                if self.agents and self.announced != state['instance']:
+                    names = '\n'.join(agent.name for agent in self.agents)
+                    self.bridge.send(f'panel_agents {names.encode("ascii").hex()}')
+                    self.announced = state['instance']
+                    continue  # The announcement can change the selected agent.
                 if state['state'] == 'queued':
                     self.answer(state)
                 elif state['state'] == 'running':

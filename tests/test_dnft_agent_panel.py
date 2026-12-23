@@ -3,11 +3,13 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import tomllib
 import unittest
 from unittest import mock
 
@@ -26,8 +28,9 @@ with open(here / 'calls.jsonl', 'a') as log:
                               env=sorted(k for k in os.environ if k.upper().startswith('DNFT_') or k == 'CLAUDECODE'))) + '\\n')
 def say(*content):
     print(json.dumps(dict(type='assistant', message=dict(content=list(content)))), flush=True)
+session = sys.argv[sys.argv.index('--resume') + 1] if '--resume' in sys.argv else str(os.getpid())
 def end(**fields):
-    print(json.dumps(dict(type='result', **fields)), flush=True)
+    print(json.dumps(dict(type='result', session_id=session, **fields)), flush=True)
 if prompt == 'crash':
     sys.exit('boom')
 say(dict(type='tool_use', name='mcp__dn-famitracker__dnft_status', input={{}}))
@@ -47,6 +50,27 @@ if prompt == 'limit':
 print('not json', flush=True)
 say(dict(type='text', text='Respuesta: ' + prompt + '\\x1b[0m'))
 end(is_error=False, result='ignored')
+'''
+
+
+CODEX = '''#!{python}
+import json, os, sys
+from pathlib import Path
+prompt = sys.stdin.read()
+with open('codex.jsonl', 'a') as log:
+    log.write(json.dumps(dict(argv=sys.argv[1:], prompt=prompt, private=os.path.exists({private!r}),
+                              rules=Path({home!r}, 'AGENTS.md').read_text(), auth=os.path.exists({home!r} + '/auth.json'))) + '\\n')
+def say(**event):
+    print(json.dumps(event), flush=True)
+say(type='thread.started', thread_id='thread-1')
+say(type='error', message='Reconnecting')
+say(type='item.completed', item=dict(type='error', message='a warning'))
+say(type='item.started', item=dict(type='mcp_tool_call', tool='dnft_set_cell'))
+if prompt == 'limit':
+    say(type='turn.failed', error=dict(message='Usage limit reached'))
+    sys.exit(1)
+say(type='item.completed', item=dict(type='agent_message', text='Codex: ' + prompt))
+say(type='turn.completed', usage=dict())
 '''
 
 
@@ -74,12 +98,15 @@ class HelperTests(unittest.TestCase):
         self.panel = native.PanelHost(self.host)
         self.addCleanup(self.panel.close)
 
-    def helper(self, program=None):
+    def helper(self, *agents, wait=True):
         bridge = panel.Bridge({'port': self.panel.port, 'token': native.TOKEN})
-        thread = threading.Thread(target=panel.Helper(bridge, self.work, program or str(self.fake)).run)
+        thread = threading.Thread(target=panel.Helper(bridge, self.work, agents or [panel.Claude(str(self.fake))]).run)
         thread.start()
         self.addCleanup(thread.join, 10)
         self.addCleanup(self.panel.close)  # Runs first: closing the tracker ends the helper.
+        offered = any(agent.available() for agent in agents) if agents else True
+        while wait and offered and not self.panel.user()['agents'] and thread.is_alive():
+            time.sleep(0.01)  # The window cannot send before an agent is offered.
         return thread
 
     def ask(self, prompt):
@@ -105,7 +132,7 @@ class HelperTests(unittest.TestCase):
     def test_answers_with_only_the_tracker_tools(self):
         self.helper()
         prompt = 'Más bajo, --resume "x" ' + 'ñ' * 900
-        self.assertEqual(self.ask(prompt), (native.DONE, f'[dnft_status]\nRespuesta: {prompt}[0m\n'))
+        self.assertEqual(self.ask(prompt), (native.DONE, f'Respuesta: {prompt}[0m\n'))
         call, = self.calls()
         self.assertEqual((call['prompt'], call['env'], call['cwd']), (prompt, ['DNFT_MEDIA_ROOT'], str(self.work.resolve())))
         self.assertNotIn(prompt, call['argv'])
@@ -124,15 +151,15 @@ class HelperTests(unittest.TestCase):
         self.panel.user('new')
         self.ask('three')
         first, second, third = self.calls()
-        session = self.option(first, '--session-id')
-        self.assertEqual(self.option(second, '--resume'), session)
-        self.assertNotEqual(self.option(third, '--session-id'), session)
+        self.assertNotIn('--resume', first['argv'])
+        self.assertEqual(self.option(second, '--resume'), str(first['pid']))
+        self.assertNotIn('--resume', third['argv'])
 
     def test_stop_ends_the_agent_process(self):
         self.helper()
         self.panel.user('submit wait')
         for _ in range(500):
-            if self.panel.user()['text']:
+            if self.panel.user()['activity']:
                 break
             time.sleep(0.02)
         self.assertTrue(self.panel.user('cancel')['cancelling'])
@@ -140,11 +167,11 @@ class HelperTests(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(self.calls()[0]['pid'], 0)
         self.assertEqual(self.ask('again')[0], native.DONE)
-        self.assertIn('--session-id', self.calls()[1]['argv'])
+        self.assertNotIn('--resume', self.calls()[1]['argv'])
 
     def test_failures_are_explained_in_the_panel(self):
         self.helper()
-        self.assertEqual(self.ask('limit'), (native.FAILED, '[dnft_status]\nUsage limit reached\n'
+        self.assertEqual(self.ask('limit'), (native.FAILED, 'Usage limit reached\n'
                                               'The next message starts without the earlier context.\n'))
         outcome, text = self.ask('crash')
         self.assertEqual(outcome, native.FAILED)
@@ -155,28 +182,28 @@ class HelperTests(unittest.TestCase):
         self.helper()
         self.ask('one')
         bridge = panel.Bridge({'port': self.panel.port, 'token': native.TOKEN})
-        helper = panel.Helper(bridge, self.work, str(self.fake))
+        helper = panel.Helper(bridge, self.work, [panel.Claude(str(self.fake))])
         with mock.patch.object(helper, 'bridge') as fake:
             fake.prompt.return_value = 'song'
             for instance in (7, 7, 8):  # Every tracker numbers its conversations from 1.
                 fake.send.side_effect = lambda command, i=instance: dict(
-                    id=1, state='running', cancel=False, conversation=1, instance=i)
-                helper.answer(dict(id=1, size=4, conversation=1, instance=instance))
+                    id=1, state='running', cancel=False, conversation=1, instance=i, agent=0)
+                helper.answer(dict(id=1, size=4, conversation=1, instance=instance, agent=0))
         first, second, third = self.calls()[1:]
-        self.assertEqual(self.option(second, '--resume'), self.option(first, '--session-id'))
-        self.assertNotEqual(self.option(third, '--session-id'), self.option(first, '--session-id'))
+        self.assertEqual(self.option(second, '--resume'), str(first['pid']))
+        self.assertNotIn('--resume', third['argv'])
 
     def test_interrupted_answer_does_not_reuse_its_session(self):
         bridge = mock.Mock()
         bridge.prompt.return_value = 'one'
         bridge.send.return_value = dict(id=1, state='running', cancel=False)
         bridge.text.side_effect = panel.Gone
-        helper = panel.Helper(bridge, self.work, str(self.fake))
+        helper = panel.Helper(bridge, self.work, [panel.Claude(str(self.fake))])
         for _ in range(2):
             with self.assertRaises(panel.Gone):
-                helper.answer(dict(id=1, size=3, conversation=1, instance=1))
+                helper.answer(dict(id=1, size=3, conversation=1, instance=1, agent=0))
         first, second = self.calls()
-        self.assertNotEqual(self.option(first, '--session-id'), self.option(second, '--session-id'))
+        self.assertNotIn('--resume', first['argv'] + second['argv'])
 
     def test_answer_ends_although_a_stubborn_child_keeps_the_output_open(self):
         self.helper()
@@ -188,7 +215,7 @@ class HelperTests(unittest.TestCase):
 
     def test_unexpected_events_are_ignored(self):
         self.helper()
-        self.assertEqual(self.ask('odd'), (native.DONE, '[dnft_status]\nRespuesta: odd[0m\n'))
+        self.assertEqual(self.ask('odd'), (native.DONE, 'Respuesta: odd[0m\n'))
 
     def test_new_helper_takes_over_when_the_old_one_ends(self):
         with open(self.work / 'lock', 'w') as old, mock.patch.object(panel, 'LOCK_WAIT', 5), \
@@ -205,14 +232,15 @@ class HelperTests(unittest.TestCase):
     def test_ending_the_helper_ends_its_agent(self):
         code = ('import sys; from pathlib import Path; import dnft_agent_panel as p; root = Path(sys.argv.pop()); '
                 "p.CONFIG = root / 'x'; p.WORK = root / 'work'; "
-                f"p.load_config = lambda _: dict(port={self.panel.port}, token={native.TOKEN!r}); p.main()")
+                f"p.Claude.__init__.__defaults__ = (str(root / 'claude'),); p.load_config = lambda _: dict(port={self.panel.port}, token={native.TOKEN!r}); p.main()")
         env = dict(os.environ, PYTHONPATH=str(native.ROOT / 'tools'), PATH=f"{self.root}:{os.environ['PATH']}")
         helper = subprocess.Popen([sys.executable, '-c', code, str(self.root)], env=env)
         self.addCleanup(helper.wait)
         self.addCleanup(helper.kill)
+        self.panel.user('agent Claude Code')
         self.panel.user('submit wait')
         for _ in range(500):
-            if self.panel.user()['text']:
+            if self.panel.user()['activity']:
                 break
             time.sleep(0.02)
         helper.terminate()
@@ -221,16 +249,68 @@ class HelperTests(unittest.TestCase):
             os.kill(self.calls()[0]['pid'], 0)
 
     def test_missing_agent_is_explained(self):
-        self.helper(str(self.root / 'absent'))
+        self.helper(panel.Claude(str(self.root / 'absent')))
         outcome, text = self.ask('hi')
         self.assertEqual(outcome, native.FAILED)
-        self.assertIn('Claude Code was not found', text)
+        self.assertIn('No supported agent was found', text)
+        self.assertEqual(self.panel.user()['agents'], 0)
+
+    def test_agent_removed_while_open_is_explained(self):
+        self.helper()
+        self.ask('one')
+        self.fake.unlink()
+        outcome, text = self.ask('two')
+        self.assertEqual((outcome, text), (native.FAILED, 'Claude Code could not be started.\n'))
+
+    def codex(self):
+        home = self.root / 'codex-home'
+        home.mkdir()
+        (home / 'AGENTS.md').write_text('user rules')
+        (home / 'auth.json').write_text('{}')
+        program = self.root / 'bin' / 'codex'
+        program.parent.mkdir()
+        program.write_text(CODEX.format(python=sys.executable, home=str(home), private=str(Path.home() / '.bashrc')))
+        program.chmod(0o755)
+        (self.work / 'mcp.json').write_text(json.dumps({'mcpServers': {panel.SERVER: {
+            'command': sys.executable, 'args': ['server ñ.py', '--config', 'x']}}}))
+        patch = mock.patch.dict(os.environ, CODEX_HOME=str(home))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return panel.Codex(str(program))
+
+    @unittest.skipUnless(shutil.which('bwrap'), 'needs bubblewrap')
+    def test_codex_runs_without_the_users_files_and_rules(self):
+        self.helper(panel.Claude(str(self.fake)), self.codex())
+        self.ask('one')
+        self.assertEqual(self.panel.user()['agents'], 2)
+        self.assertTrue(self.panel.user('agent Codex')['accepted'])
+        self.assertEqual(self.ask('dos ñ'), (native.DONE, 'Codex: dos ñ\n'), (self.work / 'agent.log').read_text())
+        self.assertEqual(self.ask('three')[0], native.DONE)
+        self.assertEqual(self.ask('limit'), (native.FAILED, 'Usage limit reached\n'
+                                             'The next message starts without the earlier context.\n'))
+        first, second, _ = [json.loads(line) for line in (self.work / 'codex.jsonl').read_text().splitlines()]
+        self.assertEqual((first['private'], first['rules'], first['auth']), (False, '', True))
+        self.assertEqual((self.root / 'codex-home/AGENTS.md').read_text(), 'user rules')
+        self.assertNotIn('resume', first['argv'])
+        self.assertEqual(second['argv'][-3:], ['resume', 'thread-1', '-'])
+        settings = tomllib.loads('\n'.join(second['argv'][i + 1] for i, a in enumerate(second['argv']) if a == '-c'))
+        server = settings['mcp_servers'][panel.SERVER]
+        self.assertEqual((server['args'], server['disabled_tools']), (['server ñ.py', '--config', 'x'], ['dnft_open']))
+        self.assertIs(settings['features']['shell_tool'], False)
+        self.assertEqual(first['argv'][first['argv'].index('-s') + 1], 'read-only')
+        self.assertFalse([a for a in first['argv'] if 'bypass' in a])
+
+    def test_codex_is_offered_only_with_its_sandbox(self):
+        codex = self.codex()
+        with mock.patch.object(panel.shutil, 'which', side_effect=lambda name: None if name == 'bwrap' else name):
+            self.assertFalse(codex.available())
+            self.assertEqual([a.name for a in panel.Helper(None, self.work, [panel.Claude(), codex]).agents], ['Claude Code'])
 
     def test_closing_the_tracker_ends_agent_and_helper(self):
         thread = self.helper()
         self.panel.user('submit wait')
         for _ in range(500):
-            if self.panel.user()['text']:
+            if self.panel.user()['activity']:
                 break
             time.sleep(0.02)
         self.panel.close()
@@ -242,7 +322,7 @@ class HelperTests(unittest.TestCase):
     def test_request_left_by_a_dead_helper_is_released(self):
         self.panel.user('submit one')
         self.panel.raw('panel_start 1')
-        self.helper()
+        self.helper(wait=False)  # Waiting would read the outcome.
         self.assertEqual(self.finish()[0], native.FAILED)
 
     def test_long_text_is_split_between_characters(self):

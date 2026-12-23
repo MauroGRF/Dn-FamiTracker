@@ -77,6 +77,7 @@ class PanelTests(unittest.TestCase):
         reply = panel.raw('panel_poll')
         self.assertEqual((reply.pop('ok'), reply.pop('protocol')), (True, 1))
         self.assertIs(type(reply.pop('instance')), int)
+        self.assertIs(type(reply.pop('agent')), int)
         return reply
 
     def text(self, panel, identity, text):
@@ -154,6 +155,53 @@ class PanelTests(unittest.TestCase):
         panel.raw('panel_end 3 done')
         shown = panel.user()
         self.assertEqual((shown['text'], shown['outcome']), ('shown', DONE))
+
+    def agents(self, panel, *names):
+        return panel.raw('panel_agents ' + '\n'.join(names).encode().hex())
+
+    def test_agent_choice(self):
+        panel = self.start()
+        self.assertEqual(self.agents(panel, 'One', 'Two'), dict(ok=True, protocol=1, count=2))
+        self.assertEqual((panel.user()['agent'], panel.raw('panel_poll')['agent']), ('One', 0))
+        before = panel.raw('panel_poll')['conversation']
+        self.assertTrue(panel.user('agent One')['accepted'])
+        self.assertEqual(panel.raw('panel_poll')['conversation'], before)
+        self.assertTrue(panel.user('agent Two')['accepted'])
+        reply = panel.raw('panel_poll')
+        self.assertEqual((reply['agent'], reply['conversation']), (1, before + 1))
+        self.agents(panel, 'Two', 'One')  # The choice follows the name, not the position.
+        reply = panel.raw('panel_poll')
+        self.assertEqual((reply['agent'], reply['conversation']), (0, before + 1))
+        panel.user('submit one')
+        self.assertFalse(panel.user('agent One')['accepted'])
+        self.agents(panel, 'One')  # The queued prompt was for an agent that is gone.
+        shown = panel.user()
+        self.assertEqual((shown['state'], shown['outcome'], shown['agent']), (IDLE, LOST, 'One'))
+
+    def test_remembered_agent_is_used_when_offered(self):
+        panel = self.start()
+        panel.user('agent Two')
+        self.agents(panel, 'One', 'Two')
+        self.assertEqual((panel.user()['agent'], panel.raw('panel_poll')['agent']), ('Two', 1))
+
+    def test_agent_list_and_activity_grammar(self):
+        panel = self.start()
+        for names in ([''], ['a', ''], ['a', 'a'], ['a\tb'], ['a\x1b']):
+            self.assertEqual(self.agents(panel, *names)['error'], 'malformed', names)
+        self.reject(panel, 'panel_agents', 'malformed')
+        self.reject(panel, 'panel_agents 61 61', 'malformed')
+        self.reject(panel, 'panel_agents ' + '61' * 101, 'too_large')
+        self.assertEqual(panel.user()['agents'], 0)
+        self.reject(panel, 'panel_activity 0 61', 'conflict')
+        panel.user('submit one')
+        self.reject(panel, 'panel_activity 1 61', 'conflict')
+        panel.raw('panel_start 1')
+        self.reject(panel, 'panel_activity 1 610a', 'malformed')
+        self.reject(panel, 'panel_activity 1 ' + '61' * 65, 'too_large')
+        panel.raw('panel_activity 1 ' + b'Reading'.hex())
+        self.assertEqual((panel.user()['activity'], panel.user()['text']), ('Reading', ''))
+        panel.raw('panel_end 1 done')
+        self.assertEqual(panel.user()['activity'], '')
 
     def test_each_tracker_has_its_own_instance(self):
         first, second = self.start(), self.start()

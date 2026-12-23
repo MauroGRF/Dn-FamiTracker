@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "LocalAgentEdit.h"
+#include <algorithm>
 #include <string>
+#include <vector>
 
 // Prompt panel state, UI thread only. The panel queues one prompt; an external helper
 // polls for it over the bridge, runs the agent and sends text back. The tracker never
@@ -11,12 +13,14 @@ namespace LocalAgentPanel {
 constexpr size_t MaxPrompt = 4000;	// UTF-8 bytes
 constexpr size_t MaxText = 4096;	// UTF-8 bytes in one panel_text
 constexpr size_t MaxPending = 1 << 20;	// Received text the window has not shown yet
+constexpr size_t MaxNames = 100;	// Bytes of all agent names in one panel_agents
+constexpr size_t MaxActivity = 64;	// Bytes of one panel_activity
 constexpr size_t ReadChunk = 800;	// Prompt bytes in one panel_read reply
 constexpr size_t RequestCap = 16384;	// Credential, tab and terminal LF included
 constexpr unsigned int ConnectedTicks = 60;	// 3 s of the 50 ms bridge timer
 constexpr unsigned int LostTicks = 300;	// 15 s
 
-enum class Verb { Poll, Read, Start, Text, End };
+enum class Verb { Poll, Agents, Read, Start, Activity, Text, End };
 enum class State { Idle, Queued, Running };
 enum class Outcome { None, Done, Failed, Cancelled, Lost };
 
@@ -24,13 +28,49 @@ struct Request {
 	Verb verb = Verb::Poll;
 	unsigned int id = 0, offset = 0;
 	std::string text;
+	std::vector<std::string> names;
 	Outcome outcome = Outcome::None;
 };
 
 inline bool IsVerb(const std::string &verb)
 {
 	return verb == "panel_poll" || verb == "panel_read" || verb == "panel_start" ||
-		verb == "panel_text" || verb == "panel_end";
+		verb == "panel_text" || verb == "panel_end" || verb == "panel_agents" || verb == "panel_activity";
+}
+
+// Lowercase hexadecimal to plain text for a window: control bytes are rejected,
+// except tab and line feed when lines are allowed.
+inline const char *Decode(const std::string &hex, size_t limit, bool lines, std::string &text)
+{
+	if (hex.size() % 2) return "malformed";
+	if (hex.size() > 2 * limit) return "too_large";
+	std::string decoded;
+	decoded.reserve(hex.size() / 2);
+	for (size_t i = 0; i < hex.size(); i += 2) {
+		const int high = LocalAgentEdit::Hex(hex[i]), low = LocalAgentEdit::Hex(hex[i + 1]);
+		if (high < 0 || low < 0) return "malformed";
+		const auto byte = static_cast<unsigned char>(high * 16 + low);
+		if ((byte < 32 && !(lines && (byte == '\t' || byte == '\n'))) || byte == 127) return "malformed";
+		decoded += static_cast<char>(byte);
+	}
+	text = std::move(decoded);
+	return nullptr;
+}
+
+// One unique name per line.
+inline const char *ParseNames(const std::string &hex, std::vector<std::string> &names)
+{
+	std::string text;
+	if (const char *error = Decode(hex, MaxNames, true, text)) return error;
+	for (size_t start = 0;;) {
+		const auto end = text.find('\n', start);
+		const auto name = text.substr(start, end == std::string::npos ? end : end - start);
+		if (name.empty() || name.find('\t') != std::string::npos ||
+			std::find(names.begin(), names.end(), name) != names.end()) return "malformed";
+		names.push_back(name);
+		if (end == std::string::npos) return nullptr;
+		start = end + 1;
+	}
 }
 
 inline const char *Parse(const std::string &text, Request &request)
@@ -52,6 +92,13 @@ inline const char *Parse(const std::string &text, Request &request)
 		return nullptr;
 	}
 	if (!IsVerb(fields[0])) return "unknown_command";
+	if (fields[0] == "panel_agents") {
+		if (count != 2) return "malformed";
+		parsed.verb = Verb::Agents;
+		if (const char *error = ParseNames(fields[1], parsed.names)) return error;
+		request = std::move(parsed);
+		return nullptr;
+	}
 	if (count < 2 || !LocalAgentEdit::Decimal(fields[1], parsed.id)) return "malformed";
 	if (fields[0] == "panel_start") {
 		if (count != 2) return "malformed";
@@ -69,19 +116,9 @@ inline const char *Parse(const std::string &text, Request &request)
 		if (parsed.outcome == Outcome::None) return "malformed";
 	}
 	else {
-		parsed.verb = Verb::Text;
-		const auto &hex = fields[2];
-		if (hex.size() % 2) return "malformed";
-		if (hex.size() > 2 * MaxText) return "too_large";
-		parsed.text.reserve(hex.size() / 2);
-		for (size_t i = 0; i < hex.size(); i += 2) {
-			const int high = LocalAgentEdit::Hex(hex[i]), low = LocalAgentEdit::Hex(hex[i + 1]);
-			if (high < 0 || low < 0) return "malformed";
-			const auto byte = static_cast<unsigned char>(high * 16 + low);
-			// Plain text for a window: no control bytes except tab and line feed.
-			if ((byte < 32 && byte != '\t' && byte != '\n') || byte == 127) return "malformed";
-			parsed.text += static_cast<char>(byte);
-		}
+		const bool activity = fields[0] == "panel_activity";
+		parsed.verb = activity ? Verb::Activity : Verb::Text;
+		if (const char *error = Decode(fields[2], activity ? MaxActivity : MaxText, !activity, parsed.text)) return error;
 	}
 	request = std::move(parsed);
 	return nullptr;
@@ -94,6 +131,9 @@ public:
 	State GetState() const { return m_state; }
 	bool Cancelling() const { return m_cancel; }
 	bool Connected() const { return m_ticks < ConnectedTicks; }
+	const std::vector<std::string> &Agents() const { return m_agents; }
+	const std::string &Agent() const { return m_agent; }	// Selected name; may not be offered yet.
+	const std::string &Activity() const { return m_activity; }
 
 	// Window side.
 	bool Submit(const std::string &prompt)
@@ -104,6 +144,16 @@ public:
 		m_id = m_id % 65535 + 1;
 		m_cancel = false;
 		m_state = State::Queued;
+		return true;
+	}
+	// Agents do not share context, so another agent starts another conversation.
+	bool SelectAgent(const std::string &name)
+	{
+		if (m_state != State::Idle) return false;
+		if (name != m_agent) {
+			m_agent = name;
+			m_conversation = m_conversation % 65535 + 1;
+		}
 		return true;
 	}
 	void Cancel()
@@ -148,8 +198,18 @@ public:
 				",\"size\":" + std::to_string(m_state == State::Idle ? 0 : m_prompt.size()) +
 				",\"cancel\":" + (m_cancel ? "true" : "false") +
 				",\"conversation\":" + std::to_string(m_conversation) +
-				",\"instance\":" + std::to_string(m_instance) + "}";
+				",\"instance\":" + std::to_string(m_instance) + ",\"agent\":" + std::to_string(AgentIndex()) + "}";
 			m_ticks = 0;
+			return reply;
+		}
+		if (request.verb == Verb::Agents) {
+			auto reply = Head() + ",\"count\":" + std::to_string(request.names.size()) + "}";
+			m_agents = request.names;
+			// A queued prompt was written for one agent; never hand it to another.
+			if (AgentIndex() == m_agents.size()) {
+				if (m_state == State::Queued) Finish(Outcome::Lost);
+				if (m_state == State::Idle) SelectAgent(m_agents.front());
+			}
 			return reply;
 		}
 		// A late helper cannot write into a newer request.
@@ -176,6 +236,10 @@ public:
 			return reply;
 		}
 		if (m_state != State::Running) return LocalAgentEdit::Error("conflict");
+		if (request.verb == Verb::Activity) {
+			m_activity = request.text;
+			return reply;
+		}
 		if (request.verb == Verb::Text) {
 			if (m_text.size() + request.text.size() > MaxPending) return LocalAgentEdit::Error("too_large");
 			if (!m_hidden) m_text += request.text;
@@ -186,6 +250,10 @@ public:
 	}
 
 private:
+	size_t AgentIndex() const
+	{
+		return static_cast<size_t>(std::find(m_agents.begin(), m_agents.end(), m_agent) - m_agents.begin());
+	}
 	static std::string Head() { return "{\"ok\":true,\"protocol\":1"; }
 	static const char *Name(State state)
 	{
@@ -197,11 +265,13 @@ private:
 		m_cancel = false;
 		m_outcome = m_hidden ? Outcome::None : outcome;
 		m_hidden = false;
+		m_activity.clear();
 	}
 
 	State m_state = State::Idle;
 	Outcome m_outcome = Outcome::None;
-	std::string m_prompt, m_text;
+	std::string m_prompt, m_text, m_agent, m_activity;
+	std::vector<std::string> m_agents;
 	unsigned int m_id = 0, m_conversation = 1;
 	unsigned int m_ticks = LostTicks;	// No helper seen yet.
 	bool m_cancel = false;

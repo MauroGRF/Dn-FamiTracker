@@ -38,6 +38,7 @@ int main()
 		bool accepted = true;
 		if (line.compare(0, 7, "submit ") == 0) accepted = session.Submit(line.substr(7));
 		else if (line.compare(0, 5, "fill ") == 0) accepted = session.Submit(std::string(std::stoul(line.substr(5)), 'x'));
+		else if (line.compare(0, 6, "agent ") == 0) accepted = session.SelectAgent(line.substr(6));
 		else if (line == "cancel") session.Cancel();
 		else if (line == "new") session.NewConversation();
 		else if (line.compare(0, 5, "tick ") == 0)
@@ -48,7 +49,8 @@ int main()
 			",\"cancelling\":" << (session.Cancelling() ? "true" : "false") <<
 			",\"connected\":" << (session.Connected() ? "true" : "false") <<
 			",\"outcome\":" << static_cast<int>(session.TakeOutcome()) <<
-			",\"text\":\"";
+			",\"agent\":\"" << session.Agent() << "\",\"agents\":" << session.Agents().size() <<
+			",\"activity\":\"" << session.Activity() << "\",\"text\":\"";
 		const char digits[] = "0123456789abcdef";
 		for (const char c : text) std::cout << digits[static_cast<unsigned char>(c) >> 4] << digits[c & 15];
 		std::cout << "\"}" << std::endl;
