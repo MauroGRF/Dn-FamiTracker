@@ -12,8 +12,8 @@ Assumptions (not requested, open to change): Claude Code is the only agent in th
 ## Tasks
 - T1 | S1, S2, S4 | inline | done, 11/11 | Portable panel session (`Source/LocalAgentPanel.h`), bridge verbs, native tests, protocol docs.
 - T2 | S2, S3, S4 | inline | done, 16/16 plus a real agent run (L3, L4) | Helper `tools/dnft_agent_panel.py`, launcher start, tests, guide.
-- T3 | S1, S4 | inline | code done; type-checked with MinGW and an MFC stub, not built with MSVC | MFC dialog, menu entry, project registration.
-- T4 | S1-S4 | pending | Windows build and live acceptance together with the noise value.
+- T3 | S1, S4 | inline | done, built by CI (L5) | MFC dialog, menu entry, project registration.
+- T4 | S1-S4 | build done, live acceptance pending | Windows build and live acceptance together with the noise value.
 
 ## Log
 L1. 2026-12-23 User verbatim: "mientras tanto, empecemos con el noise por canal y GUI agentico". Then, to "¿Vamos con la A?": "si".
@@ -21,3 +21,4 @@ L2. 2026-12-23 Premise check: headless Claude Code with `--restricted --tools ""
 L3. 2026-12-23 Evidence: full suite by module, 420 tests OK; frame_batch_compat PASS. Real Claude Code (haiku) through the helper and a simulated panel, against the live tracker, two read-only prompts: 5.4 s and 3.8 s, conversation kept, no access to dnft_open or files. The window itself needs the Windows build. Risk item 2 (starts an agent process and defines its permissions): independent verifier requested.
 L4. 2026-12-23 Independent verifier: S1-S3 pass, S4 fail with three blockers: a queued prompt was never released without a helper; a tracker reopened soon after closing could lose its helper; a reopened tracker could continue the previous conversation. All fixed with tests (RED first), plus: process group always killed, output held open by a child, SIGTERM to the helper, sessions reused after an interruption, nested Claude Code environment, malformed events, text of a left conversation, focus on a disabled Stop button. Native 11/11, helper 16/16, frame_batch_compat PASS. The full run caught `<random>` in a shared header conflicting with the Windows `min` macro; removed, and the three affected modules pass. Real agent run repeated: no CLAUDE.md instructions reach it.
 Open: characters outside the Windows ANSI code page may be lost when typed; new text moves the selection and scroll position; allocation failure in a panel verb propagates as in the other non-batch verbs; MSVC build and real window pending (T4).
+L5. 2026-12-23 Verifier recheck: the three blockers are fixed under real time limits, no new defect. Pushed to the user's fork with their authorization. CI run 51398657977 on 8e27873b: success, all 8 Windows builds plus cc65 and portable checks. x64 Release installed (exe SHA256 9aa282dcb32a1fbc9ef44d4b2a64087a18070d6a9c303f1cd32900f9176b0615) and launchers retargeted. Next: live acceptance of the panel and the noise value on a disposable module.
