@@ -112,6 +112,7 @@ CMainFrame::CMainFrame() :
 	m_pFindDlg(NULL),			// // //
 	m_pBookmarkDlg(NULL),		// // //
 	m_pAgentPanelDlg(NULL),
+	m_agentPanel(::GetTickCount()),	// Differs between tracker launches.
 	m_pPerformanceDlg(NULL),	// // //
 	m_pImageList(NULL),
 	m_pLockedEditSpeed(NULL),

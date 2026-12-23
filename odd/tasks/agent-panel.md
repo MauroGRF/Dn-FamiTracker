@@ -10,8 +10,8 @@ S4. The user can stop a running request and start a new conversation. A vanished
 Assumptions (not requested, open to change): Claude Code is the only agent in the first version; the panel is a separate window opened from the Module menu; conversations are not stored in the module; the launchers start the helper, which spends nothing until a prompt is sent.
 
 ## Tasks
-- T1 | S1, S2, S4 | inline | done, 8/8 | Portable panel session (`Source/LocalAgentPanel.h`), bridge verbs, native tests, protocol docs.
-- T2 | S2, S3, S4 | inline | done, 10/10 plus a real agent run (L3) | Helper `tools/dnft_agent_panel.py`, launcher start, tests, guide.
+- T1 | S1, S2, S4 | inline | done, 11/11 | Portable panel session (`Source/LocalAgentPanel.h`), bridge verbs, native tests, protocol docs.
+- T2 | S2, S3, S4 | inline | done, 16/16 plus a real agent run (L3, L4) | Helper `tools/dnft_agent_panel.py`, launcher start, tests, guide.
 - T3 | S1, S4 | inline | code done; type-checked with MinGW and an MFC stub, not built with MSVC | MFC dialog, menu entry, project registration.
 - T4 | S1-S4 | pending | Windows build and live acceptance together with the noise value.
 
@@ -19,3 +19,5 @@ Assumptions (not requested, open to change): Claude Code is the only agent in th
 L1. 2026-12-23 User verbatim: "mientras tanto, empecemos con el noise por canal y GUI agentico". Then, to "¿Vamos con la A?": "si".
 L2. 2026-12-23 Premise check: headless Claude Code with `--restricted --tools "" --strict-mcp-config` answered a status question about the live tracker in 4.6 s with 29 tools, all from this MCP server, cost about USD 0.003.
 L3. 2026-12-23 Evidence: full suite by module, 420 tests OK; frame_batch_compat PASS. Real Claude Code (haiku) through the helper and a simulated panel, against the live tracker, two read-only prompts: 5.4 s and 3.8 s, conversation kept, no access to dnft_open or files. The window itself needs the Windows build. Risk item 2 (starts an agent process and defines its permissions): independent verifier requested.
+L4. 2026-12-23 Independent verifier: S1-S3 pass, S4 fail with three blockers: a queued prompt was never released without a helper; a tracker reopened soon after closing could lose its helper; a reopened tracker could continue the previous conversation. All fixed with tests (RED first), plus: process group always killed, output held open by a child, SIGTERM to the helper, sessions reused after an interruption, nested Claude Code environment, malformed events, text of a left conversation, focus on a disabled Stop button. Native 11/11, helper 16/16, frame_batch_compat PASS. The full run caught `<random>` in a shared header conflicting with the Windows `min` macro; removed, and the three affected modules pass. Real agent run repeated: no CLAUDE.md instructions reach it.
+Open: characters outside the Windows ANSI code page may be lost when typed; new text moves the selection and scroll position; allocation failure in a panel verb propagates as in the other non-batch verbs; MSVC build and real window pending (T4).

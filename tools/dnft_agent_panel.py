@@ -31,7 +31,11 @@ SERVER = 'dn-famitracker'
 POLL = 0.4
 STARTUP_WAIT = 60  # Seconds for a tracker to appear.
 GONE_WAIT = 10  # Seconds without a bridge before assuming the tracker closed.
+LOCK_WAIT = 20  # Longer than GONE_WAIT: outlive the helper of a tracker that just closed.
 KILL_WAIT = 3
+# Identity of a Claude Code session that may have started us; provider settings are kept.
+NESTED = ('CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
+          'CLAUDE_CODE_MESSAGING_', 'CLAUDE_CODE_SESSION_', 'CLAUDE_CODE_CHILD_', 'CLAUDE_CODE_STARTER_')
 TEXT_BYTES = 4096
 SYSTEM_PROMPT = (
     'You are the music assistant inside Dn-FamiTracker, a NES/Famicom tracker. The user writes in a small '
@@ -110,15 +114,24 @@ def command(program, work, session, resume, model=None):
     return argv + (['--model', model] if model else [])
 
 
+def agent_environment():
+    # The credential and the edit opt-in stay out; the media folder must match the tracker's.
+    return {key: value for key, value in os.environ.items() if key == 'DNFT_MEDIA_ROOT' or
+            not (key.upper().startswith('DNFT_') or key.startswith(NESTED))}
+
+
 def describe(event):
     """Panel text for one stream event: answers in full, tool calls by name."""
     if event.get('type') != 'assistant':
         return ''
     text = ''
-    content = event.get('message', {}).get('content')
+    message = event.get('message')
+    content = message.get('content') if type(message) is dict else None
     for part in content if type(content) is list else []:
-        if part.get('type') == 'text' and part.get('text', '').strip():
-            text += part['text'].strip() + '\n'
+        if type(part) is not dict:
+            continue
+        if part.get('type') == 'text' and str(part.get('text') or '').strip():
+            text += str(part['text']).strip() + '\n'
         elif part.get('type') == 'tool_use':
             text += '[' + str(part.get('name', '')).rsplit('__', 1)[-1] + ']\n'
     return text
@@ -127,11 +140,10 @@ def describe(event):
 class Agent:
     """One agent process; a reader thread turns its stream into events."""
     def __init__(self, argv, work, prompt):
-        env = {key: value for key, value in os.environ.items() if not key.upper().startswith('DNFT_')}
         self.events = queue.Queue()
         self.log = open(work / 'agent.log', 'wb')
         try:
-            self.process = subprocess.Popen(argv, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self.process = subprocess.Popen(argv, cwd=work, env=agent_environment(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                             stderr=self.log, start_new_session=True)
         except OSError:
             self.log.close()
@@ -144,29 +156,34 @@ class Agent:
             self.process.stdin.close()
         except OSError:
             pass  # The exit code reports the failure.
-        for line in self.process.stdout:
-            try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if type(event) is dict:
-                self.events.put(event)
+        with self.process.stdout as stream:  # Closed here: closing it elsewhere waits for this read.
+            for line in stream:
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if type(event) is dict:
+                    self.events.put(event)
         self.events.put(None)
 
-    def stop(self):
-        for sign in (signal.SIGTERM, signal.SIGKILL):
+    def stop(self, finished=False):
+        """End the whole process group; a finished agent first gets time to exit by itself."""
+        if finished:
+            self.wait()
+        for sign in (signal.SIGTERM, signal.SIGKILL):  # Always both: children may ignore the first.
             try:
                 os.killpg(self.process.pid, sign)
             except ProcessLookupError:
                 break
-            try:
-                self.process.wait(KILL_WAIT)
-                break
-            except subprocess.TimeoutExpired:
-                continue
+            self.wait()
         self.process.wait()
-        self.process.stdout.close()
         self.log.close()
+
+    def wait(self):
+        try:
+            self.process.wait(KILL_WAIT)
+        except subprocess.TimeoutExpired:
+            pass
 
 
 class Helper:
@@ -179,14 +196,17 @@ class Helper:
         identity = state['id']
         prompt = self.bridge.prompt(identity, state['size'])
         self.bridge.send(f'panel_start {identity}')
-        if state['conversation'] != self.conversation or self.session is None:
-            self.conversation, self.session, self.resume = state['conversation'], str(uuid.uuid4()), False
+        conversation = state['instance'], state['conversation']
+        if conversation != self.conversation or self.session is None:
+            self.conversation, self.session, self.resume = conversation, str(uuid.uuid4()), False
+        # Kept only after a complete answer: an interrupted session cannot be reused or trusted.
+        session, resume, self.session = self.session, self.resume, None
         program = shutil.which(self.program)
         if program is None:
             self.bridge.text(identity, 'Claude Code was not found. Install it and sign in, then try again.\n')
             return self.bridge.retry(f'panel_end {identity} failed')
         try:
-            agent = Agent(command(program, self.work, self.session, self.resume, os.environ.get('DNFT_PANEL_MODEL')),
+            agent = Agent(command(program, self.work, session, resume, os.environ.get('DNFT_PANEL_MODEL')),
                           self.work, prompt)
         except OSError:
             self.bridge.text(identity, 'Claude Code could not be started.\n')
@@ -204,6 +224,8 @@ class Helper:
                     result = event
                 if text := describe(event):
                     self.bridge.text(identity, text)
+                if result is not None:
+                    break  # Do not wait for children that keep the output open.
                 try:
                     now = self.bridge.send('panel_poll')
                     seen = time.monotonic()
@@ -216,19 +238,17 @@ class Helper:
                 if now['cancel']:
                     outcome = 'cancelled'
                     break
-            if result is not None and outcome != 'cancelled':
-                self.resume = True  # The session exists even after an agent error.
-                if result.get('is_error'):
+            if outcome != 'cancelled':
+                if result is None:
+                    self.bridge.text(identity, f'The agent stopped unexpectedly. Details: {self.work / "agent.log"}\n')
+                elif result.get('is_error'):
                     self.bridge.text(identity, str(result.get('result') or 'The agent stopped with an error.') + '\n')
                 else:
-                    outcome = 'done'
-            elif outcome != 'cancelled':
-                self.session = None
-                self.bridge.text(identity, f'The agent stopped unexpectedly. Details: {self.work / "agent.log"}\n')
-            else:
-                self.session = None  # An interrupted session may be incomplete.
+                    outcome, self.session, self.resume = 'done', session, True
+            if outcome != 'done':
+                self.bridge.text(identity, 'The next message starts without the earlier context.\n')
         finally:
-            agent.stop()
+            agent.stop(finished=result is not None)
         return self.bridge.retry(f'panel_end {identity} {outcome}')
 
     def run(self):
@@ -255,10 +275,15 @@ class Helper:
 def serve(config_path=CONFIG, work=WORK):
     work.mkdir(parents=True, exist_ok=True, mode=0o700)
     with open(work / 'lock', 'w') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return  # The running helper also serves a reopened tracker.
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() > deadline:
+                    return  # The other helper is still serving a tracker.
+                time.sleep(POLL)
         # The file names the private configuration; it never contains the credential.
         (work / 'mcp.json').write_text(json.dumps({'mcpServers': {SERVER: {
             'type': 'stdio', 'command': sys.executable,
@@ -278,9 +303,14 @@ def launch():
         pass
 
 
-if __name__ == '__main__':
+def main():
     argparse.ArgumentParser(description=__doc__, allow_abbrev=False).parse_args()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # Unwind, so a running agent is ended too.
     try:
-        serve()
+        serve(CONFIG, WORK)
     except ConfigError as error:
         sys.exit(str(error))
+
+
+if __name__ == '__main__':
+    main()

@@ -88,7 +88,10 @@ void CAgentPanelDlg::Update()
 
 	const auto enable = [this](int id, bool enabled) {
 		CWnd *pWnd = GetDlgItem(id);
-		if ((pWnd->IsWindowEnabled() != FALSE) != enabled) pWnd->EnableWindow(enabled);
+		if ((pWnd->IsWindowEnabled() != FALSE) == enabled) return;
+		// A disabled control must not keep the keyboard focus.
+		if (!enabled && ::GetFocus() == pWnd->GetSafeHwnd()) GetDlgItem(IDC_AGENT_PROMPT)->SetFocus();
+		pWnd->EnableWindow(enabled);
 	};
 	enable(IDOK, state == State::Idle && connected);
 	enable(IDC_AGENT_STOP, state != State::Idle && !m_session.Cancelling());

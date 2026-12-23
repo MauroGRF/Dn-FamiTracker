@@ -89,6 +89,8 @@ inline const char *Parse(const std::string &text, Request &request)
 
 class Session {
 public:
+	// instance tells a reopened tracker apart: every one numbers its conversations from 1.
+	explicit Session(unsigned int instance) : m_instance(instance) {}
 	State GetState() const { return m_state; }
 	bool Cancelling() const { return m_cancel; }
 	bool Connected() const { return m_ticks < ConnectedTicks; }
@@ -111,7 +113,11 @@ public:
 	}
 	void NewConversation()
 	{
-		Cancel();
+		// The cleared window shows nothing more from the old conversation.
+		m_text.clear();
+		if (m_state == State::Queued) Finish(Outcome::None);
+		else if (m_state == State::Running) m_cancel = m_hidden = true;
+		m_outcome = Outcome::None;
 		m_conversation = m_conversation % 65535 + 1;
 	}
 	// Once per bridge timer event. Ticks, not wall time: a stalled UI cannot look
@@ -119,7 +125,7 @@ public:
 	void Tick()
 	{
 		if (m_ticks < LostTicks) ++m_ticks;
-		if (m_ticks == LostTicks && m_state == State::Running) Finish(Outcome::Lost);
+		if (m_ticks == LostTicks && m_state != State::Idle) Finish(Outcome::Lost);
 	}
 	std::string TakeText()
 	{
@@ -141,7 +147,8 @@ public:
 			auto reply = Head() + ",\"state\":\"" + Name(m_state) + "\",\"id\":" + std::to_string(m_id) +
 				",\"size\":" + std::to_string(m_state == State::Idle ? 0 : m_prompt.size()) +
 				",\"cancel\":" + (m_cancel ? "true" : "false") +
-				",\"conversation\":" + std::to_string(m_conversation) + "}";
+				",\"conversation\":" + std::to_string(m_conversation) +
+				",\"instance\":" + std::to_string(m_instance) + "}";
 			m_ticks = 0;
 			return reply;
 		}
@@ -171,7 +178,7 @@ public:
 		if (m_state != State::Running) return LocalAgentEdit::Error("conflict");
 		if (request.verb == Verb::Text) {
 			if (m_text.size() + request.text.size() > MaxPending) return LocalAgentEdit::Error("too_large");
-			m_text += request.text;
+			if (!m_hidden) m_text += request.text;
 			return reply;
 		}
 		Finish(request.outcome);
@@ -188,7 +195,8 @@ private:
 	{
 		m_state = State::Idle;
 		m_cancel = false;
-		m_outcome = outcome;
+		m_outcome = m_hidden ? Outcome::None : outcome;
+		m_hidden = false;
 	}
 
 	State m_state = State::Idle;
@@ -197,5 +205,7 @@ private:
 	unsigned int m_id = 0, m_conversation = 1;
 	unsigned int m_ticks = LostTicks;	// No helper seen yet.
 	bool m_cancel = false;
+	bool m_hidden = false;	// The running request belongs to a conversation the user left.
+	const unsigned int m_instance;
 };
 } // namespace LocalAgentPanel

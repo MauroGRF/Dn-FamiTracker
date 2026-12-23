@@ -1,7 +1,9 @@
 """Panel helper against the real bridge and session, with a fake `claude`; no model is called."""
+import fcntl
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import threading
@@ -21,7 +23,7 @@ here = Path(__file__).parent
 prompt = sys.stdin.read()
 with open(here / 'calls.jsonl', 'a') as log:
     log.write(json.dumps(dict(argv=sys.argv[1:], prompt=prompt, cwd=os.getcwd(), pid=os.getpid(),
-                              env=[k for k in os.environ if k.upper().startswith('DNFT_')])) + '\\n')
+                              env=sorted(k for k in os.environ if k.upper().startswith('DNFT_') or k == 'CLAUDECODE'))) + '\\n')
 def say(*content):
     print(json.dumps(dict(type='assistant', message=dict(content=list(content)))), flush=True)
 def end(**fields):
@@ -29,6 +31,14 @@ def end(**fields):
 if prompt == 'crash':
     sys.exit('boom')
 say(dict(type='tool_use', name='mcp__dn-famitracker__dnft_status', input={{}}))
+if prompt == 'odd':
+    for event in (dict(type='assistant', message='x'), dict(type='assistant', message=dict(content=['x', dict(type='text', text=None)]))):
+        print(json.dumps(event), flush=True)
+if prompt == 'linger':
+    import signal, subprocess
+    child = subprocess.Popen([sys.executable, '-c', 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(flush=True); time.sleep(60)'])
+    (here / 'child').write_text(str(child.pid))
+    time.sleep(0.5)
 if prompt == 'wait':
     time.sleep(60)
 if prompt == 'limit':
@@ -56,8 +66,9 @@ class HelperTests(unittest.TestCase):
         self.fake.chmod(0o755)
         self.work = self.root / 'work'
         self.work.mkdir()
-        for patch in (mock.patch.multiple(panel, POLL=0.02, GONE_WAIT=1, STARTUP_WAIT=1),
-                      mock.patch.dict(os.environ, {'DNFT_BRIDGE_TOKEN': 'secret', 'dnft_bridge_allow_write': '1'})):
+        for patch in (mock.patch.multiple(panel, POLL=0.02, GONE_WAIT=1, STARTUP_WAIT=1, KILL_WAIT=0.5, LOCK_WAIT=0.1),
+                      mock.patch.dict(os.environ, {'DNFT_BRIDGE_TOKEN': 'secret', 'dnft_bridge_allow_write': '1',
+                                                   'DNFT_MEDIA_ROOT': str(self.root / 'media'), 'CLAUDECODE': '1'})):
             patch.start()
             self.addCleanup(patch.stop)
         self.panel = native.PanelHost(self.host)
@@ -96,7 +107,7 @@ class HelperTests(unittest.TestCase):
         prompt = 'Más bajo, --resume "x" ' + 'ñ' * 900
         self.assertEqual(self.ask(prompt), (native.DONE, f'[dnft_status]\nRespuesta: {prompt}[0m\n'))
         call, = self.calls()
-        self.assertEqual((call['prompt'], call['env'], call['cwd']), (prompt, [], str(self.work.resolve())))
+        self.assertEqual((call['prompt'], call['env'], call['cwd']), (prompt, ['DNFT_MEDIA_ROOT'], str(self.work.resolve())))
         self.assertNotIn(prompt, call['argv'])
         for flag in ('-p', '--restricted', '--strict-mcp-config', '--disable-slash-commands'):
             self.assertIn(flag, call['argv'])
@@ -133,11 +144,81 @@ class HelperTests(unittest.TestCase):
 
     def test_failures_are_explained_in_the_panel(self):
         self.helper()
-        self.assertEqual(self.ask('limit'), (native.FAILED, '[dnft_status]\nUsage limit reached\n'))
+        self.assertEqual(self.ask('limit'), (native.FAILED, '[dnft_status]\nUsage limit reached\n'
+                                              'The next message starts without the earlier context.\n'))
         outcome, text = self.ask('crash')
         self.assertEqual(outcome, native.FAILED)
         self.assertIn('stopped unexpectedly', text)
         self.assertIn('boom', (self.work / 'agent.log').read_text())
+
+    def test_reopened_tracker_starts_a_new_conversation(self):
+        self.helper()
+        self.ask('one')
+        bridge = panel.Bridge({'port': self.panel.port, 'token': native.TOKEN})
+        helper = panel.Helper(bridge, self.work, str(self.fake))
+        with mock.patch.object(helper, 'bridge') as fake:
+            fake.prompt.return_value = 'song'
+            for instance in (7, 7, 8):  # Every tracker numbers its conversations from 1.
+                fake.send.side_effect = lambda command, i=instance: dict(
+                    id=1, state='running', cancel=False, conversation=1, instance=i)
+                helper.answer(dict(id=1, size=4, conversation=1, instance=instance))
+        first, second, third = self.calls()[1:]
+        self.assertEqual(self.option(second, '--resume'), self.option(first, '--session-id'))
+        self.assertNotEqual(self.option(third, '--session-id'), self.option(first, '--session-id'))
+
+    def test_interrupted_answer_does_not_reuse_its_session(self):
+        bridge = mock.Mock()
+        bridge.prompt.return_value = 'one'
+        bridge.send.return_value = dict(id=1, state='running', cancel=False)
+        bridge.text.side_effect = panel.Gone
+        helper = panel.Helper(bridge, self.work, str(self.fake))
+        for _ in range(2):
+            with self.assertRaises(panel.Gone):
+                helper.answer(dict(id=1, size=3, conversation=1, instance=1))
+        first, second = self.calls()
+        self.assertNotEqual(self.option(first, '--session-id'), self.option(second, '--session-id'))
+
+    def test_answer_ends_although_a_stubborn_child_keeps_the_output_open(self):
+        self.helper()
+        started = time.monotonic()
+        self.assertEqual(self.ask('linger')[0], native.DONE)
+        self.assertLess(time.monotonic() - started, 6)
+        child = Path(f"/proc/{(self.root / 'child').read_text()}/stat")
+        self.assertTrue(not child.exists() or child.read_text().rsplit(')', 1)[1].split()[0] == 'Z')
+
+    def test_unexpected_events_are_ignored(self):
+        self.helper()
+        self.assertEqual(self.ask('odd'), (native.DONE, '[dnft_status]\nRespuesta: odd[0m\n'))
+
+    def test_new_helper_takes_over_when_the_old_one_ends(self):
+        with open(self.work / 'lock', 'w') as old, mock.patch.object(panel, 'LOCK_WAIT', 5), \
+                mock.patch.object(panel, 'load_config', return_value={}), mock.patch.object(panel.Helper, 'run') as run:
+            fcntl.flock(old, fcntl.LOCK_EX)
+            thread = threading.Thread(target=panel.serve, args=(self.root / 'bridge.json', self.work))
+            thread.start()
+            time.sleep(0.3)
+            run.assert_not_called()
+            fcntl.flock(old, fcntl.LOCK_UN)
+            thread.join(5)
+            run.assert_called_once_with()
+
+    def test_ending_the_helper_ends_its_agent(self):
+        code = ('import sys; from pathlib import Path; import dnft_agent_panel as p; root = Path(sys.argv.pop()); '
+                "p.CONFIG = root / 'x'; p.WORK = root / 'work'; "
+                f"p.load_config = lambda _: dict(port={self.panel.port}, token={native.TOKEN!r}); p.main()")
+        env = dict(os.environ, PYTHONPATH=str(native.ROOT / 'tools'), PATH=f"{self.root}:{os.environ['PATH']}")
+        helper = subprocess.Popen([sys.executable, '-c', code, str(self.root)], env=env)
+        self.addCleanup(helper.wait)
+        self.addCleanup(helper.kill)
+        self.panel.user('submit wait')
+        for _ in range(500):
+            if self.panel.user()['text']:
+                break
+            time.sleep(0.02)
+        helper.terminate()
+        self.assertEqual(helper.wait(10), 1)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(self.calls()[0]['pid'], 0)
 
     def test_missing_agent_is_explained(self):
         self.helper(str(self.root / 'absent'))

@@ -76,6 +76,7 @@ class PanelTests(unittest.TestCase):
     def poll(self, panel):
         reply = panel.raw('panel_poll')
         self.assertEqual((reply.pop('ok'), reply.pop('protocol')), (True, 1))
+        self.assertIs(type(reply.pop('instance')), int)
         return reply
 
     def text(self, panel, identity, text):
@@ -134,6 +135,39 @@ class PanelTests(unittest.TestCase):
         panel.raw('panel_start 1')
         self.assertTrue(panel.user('new')['cancelling'])
         self.assertEqual({k: self.poll(panel)[k] for k in ('cancel', 'conversation')}, dict(cancel=True, conversation=2))
+
+    def test_new_conversation_hides_the_end_of_the_old_one(self):
+        panel = self.start()
+        panel.user('submit one')
+        self.assertEqual(panel.user('new')['outcome'], NONE)  # Still queued.
+        panel.user('submit two')
+        panel.raw('panel_start 2')
+        self.text(panel, 2, 'early')
+        self.assertEqual(panel.user('new')['text'], '')
+        self.assertTrue(self.text(panel, 2, 'late')['ok'])
+        panel.raw('panel_end 2 cancelled')
+        shown = panel.user()
+        self.assertEqual((shown['text'], shown['outcome'], shown['state']), ('', NONE, IDLE))
+        panel.user('submit three')
+        panel.raw('panel_start 3')
+        self.text(panel, 3, 'shown')
+        panel.raw('panel_end 3 done')
+        shown = panel.user()
+        self.assertEqual((shown['text'], shown['outcome']), ('shown', DONE))
+
+    def test_each_tracker_has_its_own_instance(self):
+        first, second = self.start(), self.start()
+        self.assertEqual(first.raw('panel_poll')['instance'], first.raw('panel_poll')['instance'])
+        self.assertNotEqual(first.raw('panel_poll')['instance'], second.raw('panel_poll')['instance'])
+
+    def test_unclaimed_prompt_is_released_without_a_helper(self):
+        panel = self.start()
+        self.poll(panel)
+        panel.user('submit one')
+        self.assertEqual(panel.user('tick 299')['state'], QUEUED)
+        lost = panel.user('tick 1')
+        self.assertEqual((lost['state'], lost['outcome']), (IDLE, LOST))
+        self.reject(panel, 'panel_start 1', 'conflict')
 
     def test_late_or_repeated_helper_messages_conflict(self):
         panel = self.start()

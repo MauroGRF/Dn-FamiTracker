@@ -5,13 +5,14 @@
 #include <chrono>
 #include <iostream>
 #include <mutex>
+#include <random>
 #include <thread>
 
 int main()
 {
 	AgentBridge bridge;
 	if (bridge.StartFromEnvironment() != AgentBridge::StartResult::Started) return 2;
-	LocalAgentPanel::Session session;
+	LocalAgentPanel::Session session(std::random_device{}());
 	std::mutex guard;
 	bool running = true, ticking = true;
 	std::thread loop([&] {
