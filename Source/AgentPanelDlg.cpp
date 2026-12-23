@@ -186,7 +186,7 @@ void CAgentPanelDlg::Update()
 	const bool ready = m_session.Connected() && !m_agents.empty();
 	const CString access = LocalAgentBridge().AllowWrite() ? _T(" - Editing enabled") : _T(" - Read-only");
 	if (!LocalAgentBridge().Enabled())
-		SetStatus(_T("Not available: open the tracker with its agent launcher"));
+		SetStatus(_T("Not available: use the agent launcher"));
 	else if (state == State::Running && m_session.Cancelling())
 		SetStatus(_T("Stopping..."));
 	else if (state == State::Running)

@@ -56,6 +56,8 @@ end(is_error=False, result='ignored')
 CODEX = '''#!{python}
 import json, os, sys
 from pathlib import Path
+if '--version' in sys.argv:
+    sys.exit()
 prompt = sys.stdin.read()
 with open('codex.jsonl', 'a') as log:
     log.write(json.dumps(dict(argv=sys.argv[1:], prompt=prompt, private=os.path.exists({private!r}),
@@ -104,7 +106,7 @@ class HelperTests(unittest.TestCase):
         thread.start()
         self.addCleanup(thread.join, 10)
         self.addCleanup(self.panel.close)  # Runs first: closing the tracker ends the helper.
-        offered = any(agent.available() for agent in agents) if agents else True
+        offered = any(agent.available(self.work) for agent in agents) if agents else True
         while wait and offered and not self.panel.user()['agents'] and thread.is_alive():
             time.sleep(0.01)  # The window cannot send before an agent is offered.
         return thread
@@ -278,6 +280,59 @@ class HelperTests(unittest.TestCase):
         self.addCleanup(patch.stop)
         return panel.Codex(str(program))
 
+    def inside(self, codex, code):
+        argv = codex.sandbox(self.work, Path(codex.program)) + [sys.executable, '-c', code]
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    @unittest.skipUnless(shutil.which('bwrap'), 'needs bubblewrap')
+    def test_codex_sandbox_reaches_no_service_and_cannot_change_its_settings(self):
+        codex = self.codex()
+        home = self.root / 'codex-home'
+        (home / 'hooks.json').write_text('{}')
+        (home / 'deep').mkdir()
+        (home / 'deep/rules.md').write_text('linked rules')
+        (home / 'AGENTS.override.md').symlink_to(home / 'deep/rules.md')
+        seen = self.inside(codex, '''
+import json, os, stat
+sockets = [os.path.join(d, n) for d, _, names in os.walk('/run') for n in names
+           if stat.S_ISSOCK(os.lstat(os.path.join(d, n)).st_mode)]
+home = os.environ['CODEX_HOME']
+def write(name):
+    try:
+        open(os.path.join(home, name), 'a').close()
+        return True
+    except OSError:
+        return False
+print(json.dumps(dict(sockets=[s for s in sockets if not s.startswith('/run/systemd/resolve/')],
+    names=os.path.exists('/etc/resolv.conf'), hooks=write('hooks.json'), session=write('session'),
+    override=open(home + '/AGENTS.override.md').read())))''')
+        self.assertEqual(seen, dict(sockets=[], names=os.path.exists('/etc/resolv.conf'), hooks=False, session=True,
+                                    override=''))
+
+    @unittest.skipUnless(shutil.which('bwrap'), 'needs bubblewrap')
+    def test_codex_from_npm_under_home_works_and_a_broken_one_is_not_offered(self):
+        self.codex()
+        home = self.root / 'user'
+        package = home / '.npm-global/lib/node_modules/@openai/codex/bin'
+        vendor = home / '.npm-global/lib/node_modules/@openai/codex-linux/codex'
+        package.mkdir(parents=True)
+        vendor.parent.mkdir()
+        vendor.write_text('#!/bin/sh\nexit 0\n')
+        vendor.chmod(0o755)
+        (package / 'codex.js').write_text(f'#!/bin/sh\nexec {vendor}\n')
+        (package / 'codex.js').chmod(0o755)
+        link = home / '.npm-global/bin/codex'
+        link.parent.mkdir()
+        link.symlink_to(package / 'codex.js')
+        with mock.patch.object(Path, 'home', return_value=home):
+            self.assertTrue(panel.Codex(str(link)).available(self.work))
+            vendor.unlink()
+            self.assertFalse(panel.Codex(str(link)).available(self.work))
+            with mock.patch.dict(os.environ, CODEX_HOME=str(home / 'absent')):
+                self.assertFalse(panel.Codex(str(link)).available(self.work))
+
     @unittest.skipUnless(shutil.which('bwrap'), 'needs bubblewrap')
     def test_codex_runs_without_the_users_files_and_rules(self):
         self.helper(panel.Claude(str(self.fake)), self.codex())
@@ -303,7 +358,7 @@ class HelperTests(unittest.TestCase):
     def test_codex_is_offered_only_with_its_sandbox(self):
         codex = self.codex()
         with mock.patch.object(panel.shutil, 'which', side_effect=lambda name: None if name == 'bwrap' else name):
-            self.assertFalse(codex.available())
+            self.assertFalse(codex.available(self.work))
             self.assertEqual([a.name for a in panel.Helper(None, self.work, [panel.Claude(), codex]).agents], ['Claude Code'])
 
     def test_closing_the_tracker_ends_agent_and_helper(self):

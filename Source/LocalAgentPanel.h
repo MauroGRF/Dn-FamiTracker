@@ -13,7 +13,7 @@ namespace LocalAgentPanel {
 constexpr size_t MaxPrompt = 4000;	// UTF-8 bytes
 constexpr size_t MaxText = 4096;	// UTF-8 bytes in one panel_text
 constexpr size_t MaxPending = 1 << 20;	// Received text the window has not shown yet
-constexpr size_t MaxNames = 100;	// Bytes of all agent names in one panel_agents
+constexpr size_t MaxNames = 80;	// Bytes of all agent names; fits the small request limit
 constexpr size_t MaxActivity = 64;	// Bytes of one panel_activity
 constexpr size_t ReadChunk = 800;	// Prompt bytes in one panel_read reply
 constexpr size_t RequestCap = 16384;	// Credential, tab and terminal LF included
@@ -266,6 +266,8 @@ private:
 		m_outcome = m_hidden ? Outcome::None : outcome;
 		m_hidden = false;
 		m_activity.clear();
+		// The agent may have been withdrawn while it was answering.
+		if (!m_agents.empty() && AgentIndex() == m_agents.size()) SelectAgent(m_agents.front());
 	}
 
 	State m_state = State::Idle;

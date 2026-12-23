@@ -17,7 +17,7 @@ Assumptions (not requested, open to change): the panel is a separate window open
 - T2 | S2, S3, S4 | inline | done, 16/16 plus a real agent run (L3, L4) | Helper `tools/dnft_agent_panel.py`, launcher start, tests, guide.
 - T3 | S1, S4 | inline | done, built by CI (L5) | MFC dialog, menu entry, project registration.
 - T4 | S1-S4 | build done, live acceptance pending | Windows build and live acceptance together with the noise value.
-- T5 | S5, S7 | inline | done, native 14/14, helper 19/19, both real agents (L9) | Agent selection; Claude Code and Codex adapters.
+- T5 | S5, S7 | inline | done, native 15/15, helper 21/21, both real agents (L9, L11) | Agent selection; Claude Code and Codex adapters.
 - T6 | S6 | inline | code done, type-checked with MinGW and an MFC stub | Window redesign.
 - T7 | S5 | pending | Antigravity, OpenCode and Pi adapters, each after its confinement is checked.
 
@@ -37,3 +37,4 @@ L8. 2026-12-23 Agent trials, one restricted prompt each, without a connection to
 - Pi: not on PATH. Its README and usage guide do not mention MCP; it would probably need an extension.
 L9. 2026-12-23 User verbatim: "esta bien no importa que mande ese contenido a openai. lo del consumo si suena algo critico x,d". Cause: Codex resends the 107 KB global AGENTS.md on every turn and has no setting to skip it. In a bubblewrap namespace without it and with unused features off, a minimal request went from 131485 to 10410 input tokens; real panel questions used 10727 and 14747. The namespace also hides the home folder, so Codex could not read a file there. AGENTS.md, auth.json and config.toml unchanged by hash.
 L10. 2026-12-23 Evidence for T5 and T6: 435 tests by module; one MCP start timed out while Wine was also starting and its module passed alone (10/10). frame_batch_compat PASS. The dialog template was rendered in a private Wine prefix and reviewed; resizing and scrolling need the real build. Risk item 2 (agent permissions): independent verifier requested for the Codex sandbox.
+L11. 2026-12-23 Independent verifier: two blockers. The Codex sandbox still reached the Docker, D-Bus and systemd user sockets under /run, and an npm installation under the home folder was offered but always failed. Fixed with tests (RED first): /run and other drives are hidden, Codex is offered only if it starts inside the sandbox, and its settings, hooks, rules, skills and plugins are read-only there. Also fixed: linked AGENTS.md, missing Codex folder, an agent withdrawn while answering, lost activity messages, name limit. Native 15/15, helper 21/21; both real agents answered again (Codex 10578 and 14448 input tokens). The full suite was not repeated after these fixes.

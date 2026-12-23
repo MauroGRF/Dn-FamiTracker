@@ -34,6 +34,7 @@ STARTUP_WAIT = 60  # Seconds for a tracker to appear.
 GONE_WAIT = 10  # Seconds without a bridge before assuming the tracker closed.
 LOCK_WAIT = 20  # Longer than GONE_WAIT: outlive the helper of a tracker that just closed.
 KILL_WAIT = 3
+VERSION_WAIT = 15
 # Identity of a Claude Code session that may have started us; provider settings are kept.
 NESTED = ('CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_EFFORT', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
           'CLAUDE_CODE_MESSAGING_', 'CLAUDE_CODE_SESSION_', 'CLAUDE_CODE_CHILD_', 'CLAUDE_CODE_STARTER_')
@@ -96,7 +97,10 @@ class Bridge:
         return data.decode('utf-8', 'replace')
 
     def activity(self, identity, text):
-        self.send(f'panel_activity {identity} {text.encode("ascii").hex()}')
+        try:
+            self.send(f'panel_activity {identity} {text.encode("ascii").hex()}')
+        except Gone:
+            pass  # Only the status line; the next poll notices a closed tracker.
 
     def text(self, identity, text):
         clean = ''.join(c for c in text.replace('\r\n', '\n') if c in '\t\n' or (c >= ' ' and c != '\x7f'))
@@ -129,7 +133,7 @@ class Claude:
     def __init__(self, program='claude'):
         self.program = program
 
-    def available(self):
+    def available(self, work):
         return shutil.which(self.program) is not None
 
     def command(self, work, session):
@@ -173,26 +177,55 @@ class Codex:
     def __init__(self, program='codex'):
         self.program = program
 
-    def available(self):
-        return shutil.which(self.program) is not None and shutil.which('bwrap') is not None
+    def available(self, work):
+        """Whether it starts inside the sandbox: an unusual installation may not be visible there."""
+        program = shutil.which(self.program)
+        if program is None or shutil.which('bwrap') is None or not self.home().is_dir():
+            return False
+        try:
+            return subprocess.run(self.sandbox(work, Path(program)) + [str(Path(program).resolve()), '--version'],
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                  timeout=VERSION_WAIT).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    @staticmethod
+    def home():
+        return Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex').resolve()
 
     def sandbox(self, work, program):
-        home = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex').resolve()
+        home, program, work = self.home(), program.resolve(), work.resolve()
         media = dnft_media.root()
         media.mkdir(parents=True, exist_ok=True)
-        argv = [shutil.which('bwrap'), '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
-                '--tmpfs', '/tmp', '--tmpfs', str(Path.home())]
-        for path in (sys.base_prefix, program.resolve().parent, REPO):
-            argv += ['--ro-bind', str(path), str(path)]
-        for path in (home, work.resolve(), media):  # Sessions and login; panel state; renders.
-            argv += ['--bind', str(path), str(path)]
-        empty = work.resolve() / 'empty.md'
+        empty = work / 'empty.md'
         empty.write_text('')
+        argv = [shutil.which('bwrap'), '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc']
+        # /run holds sockets of services that act outside (Docker, D-Bus) and removable drives.
+        for path in ('/run', '/tmp', '/mnt', '/media', str(Path.home())):
+            if Path(path).is_dir() and not Path(path).is_symlink():
+                argv += ['--tmpfs', path]
+        resolver = Path('/etc/resolv.conf').resolve()
+        visible = [sys.base_prefix, program.parent, REPO]
+        if Path('/run') in resolver.parents:
+            visible.append(resolver)
+        packages = [path for path in program.parents if path.name == 'node_modules']
+        if packages:  # An npm installation: the outermost package folder and its interpreter.
+            visible.append(packages[-1])
+            if node := shutil.which('node'):
+                visible.append(Path(node).resolve().parent)
+        for path in visible:
+            argv += ['--ro-bind', str(path), str(path)]
+        for path in (home, work, media):  # Sessions and login; panel state; renders.
+            argv += ['--bind', str(path), str(path)]
+        # Settings that a later, unrestricted session would obey.
+        for name in ('config.toml', 'hooks.json', 'rules', 'skills', 'plugins'):
+            if (home / name).exists() and home in (home / name).resolve().parents:
+                argv += ['--ro-bind', str((home / name).resolve()), str((home / name).resolve())]
         for name in ('AGENTS.md', 'AGENTS.override.md'):
-            if (home / name).exists() and (home / name).resolve().parent == home:
+            if (home / name).exists() and home in (home / name).resolve().parents:
                 argv += ['--ro-bind', str(empty), str((home / name).resolve())]
         # No PID namespace: audio jobs started by a tool must outlive the answer.
-        return argv + ['--chdir', str(work.resolve())]
+        return argv + ['--setenv', 'CODEX_HOME', str(home), '--chdir', str(work)]
 
     def command(self, work, session):
         program = Path(shutil.which(self.program))
@@ -291,7 +324,7 @@ class Agent:
 class Helper:
     def __init__(self, bridge, work, agents=None):
         self.bridge, self.work = bridge, work
-        self.agents = [agent for agent in agents or (Claude(), Codex()) if agent.available()]
+        self.agents = [agent for agent in agents or (Claude(), Codex()) if agent.available(work)]
         self.conversation = self.session = self.announced = None
 
     def answer(self, state):

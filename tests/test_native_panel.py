@@ -178,6 +178,17 @@ class PanelTests(unittest.TestCase):
         shown = panel.user()
         self.assertEqual((shown['state'], shown['outcome'], shown['agent']), (IDLE, LOST, 'One'))
 
+    def test_agent_removed_while_answering_is_replaced_afterwards(self):
+        panel = self.start()
+        self.agents(panel, 'One', 'Two')
+        panel.user('agent Two')
+        panel.user('submit one')
+        panel.raw('panel_start 1')
+        self.agents(panel, 'One')
+        self.assertEqual((panel.user()['state'], panel.user()['agent']), (RUNNING, 'Two'))
+        panel.raw('panel_end 1 done')
+        self.assertEqual((panel.user()['agent'], panel.raw('panel_poll')['agent']), ('One', 0))
+
     def test_remembered_agent_is_used_when_offered(self):
         panel = self.start()
         panel.user('agent Two')
@@ -190,7 +201,7 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(self.agents(panel, *names)['error'], 'malformed', names)
         self.reject(panel, 'panel_agents', 'malformed')
         self.reject(panel, 'panel_agents 61 61', 'malformed')
-        self.reject(panel, 'panel_agents ' + '61' * 101, 'too_large')
+        self.reject(panel, 'panel_agents ' + '61' * 81, 'too_large')
         self.assertEqual(panel.user()['agents'], 0)
         self.reject(panel, 'panel_activity 0 61', 'conflict')
         panel.user('submit one')
