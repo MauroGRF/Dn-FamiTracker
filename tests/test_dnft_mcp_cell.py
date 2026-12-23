@@ -59,7 +59,8 @@ class CellMCPTests(unittest.IsolatedAsyncioTestCase):
                 {'note': {'note': 13, 'octave': 1}}, {'note': {'note': 14, 'octave': 1}},
                 {'note': {'note': 15, 'octave': 4}}, {'note': {'note': 16, 'octave': 0}},
                 {'note': {'note': 1, 'octave': 8}}, {'note': {'note': 1, 'octave': 0, 'x': 1}}]
-            for field, maximum in [('instrument', 64), ('volume', 16)]:
+            cases += [{'noise': 3, 'note': {'note': 5, 'octave': 1}}]
+            for field, maximum in [('instrument', 64), ('volume', 16), ('noise', 15)]:
                 cases += [{field: value} for value in (None, True, '0', 0.0, -1, maximum+1, 255)]
             for key, maximum in [('slot', 3), ('id', 44), ('param', 255)]:
                 cases += [{'effects': [dict(slot=0, id=0) | {key: value}]} for value in
@@ -86,6 +87,23 @@ class CellMCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(result.is_error)
                 self.assertEqual(result.content[0].text, INVALID)
                 self.assertEqual(self.request(port, 'status'), before)
+
+    async def test_noise_value_written_on_noise_and_rejected_elsewhere(self):
+        port = self.start()
+        async with self.session(port) as client:
+            for value in range(16):
+                ctx = await self.context(client, channel=3, pattern=254)
+                result = await self.call(client, 'dnft_set_cell', self.write(ctx, dict(noise=value, volume=9)))
+                self.assertEqual((result['after']['note'], result['after']['octave'], result['after']['volume']),
+                                 ((16 + value) % 12 + 1, (16 + value) // 12, 9))
+                self.assertEqual((await self.context(client, channel=3, pattern=254))['cell'], result['after'])
+            for channel in (0, 4):
+                ctx = await self.context(client, channel=channel)
+                before = self.request(port, 'status')
+                await self.error(client, 'dnft_set_cell', self.write(ctx, dict(noise=0)),
+                                 'Cell edit rejected: inapplicable; no changes made.')
+                self.assertEqual(self.request(port, 'status'), before)
+                self.assertEqual((await self.context(client, channel=channel))['cell'], ctx['cell'])
 
     async def test_all_fields_slots_partners_special_notes_and_history(self):
         port = self.start()
@@ -252,6 +270,8 @@ class CellMCPTests(unittest.IsolatedAsyncioTestCase):
             note = resolve(changes['properties']['note'])
             self.assertEqual(set(note['required']),{'note','octave'})
             self.assertFalse(note['additionalProperties'])
+            noise = changes['properties']['noise']
+            self.assertEqual((noise['type'],noise['minimum'],noise['maximum']),('integer',0,15))
             effect = resolve(changes['properties']['effects']['items'])
             self.assertFalse(effect['additionalProperties'])
             for key, maximum in [('slot',3),('id',44),('param',255)]:

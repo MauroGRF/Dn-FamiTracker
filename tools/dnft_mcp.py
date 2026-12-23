@@ -544,6 +544,7 @@ class CellEffect(TypedDict):
 @with_config(ConfigDict(extra='forbid', strict=True, json_schema_extra={'minProperties': 1}))
 class CellChanges(TypedDict):
     note: NotRequired[CellNote]
+    noise: NotRequired[Annotated[int, Field(ge=0, le=15)]]
     instrument: NotRequired[Annotated[int, Field(ge=0, le=64)]]
     volume: NotRequired[Annotated[int, Field(ge=0, le=16)]]
     effects: NotRequired[Annotated[list[CellEffect], Field(min_length=1, max_length=4)]]
@@ -566,7 +567,7 @@ def dnft_set_cell(track: Slot, channel: Channel, pattern: ByteIndex, row: ByteIn
 
     Requires native startup write opt-in, explicit identity and complete before-cell.
     Affects shared frame references; one native undo action per effective change.
-    changes: atomic note {note,octave}, instrument 0..64 (64 clears), volume 0..16
+    changes: atomic note {note,octave} or noise 0..15, instrument 0..64 (64 clears), volume 0..16
     (16 clears), effects [{slot:0..3,id?:0..44,param?:0..255}] with unique slots.
     Notes: 0/0 empty, 13/0 release, 14/0 halt, 15/0..3 echo; 1..12/0..7 pitched.
     Native validates noise/DPCM, occupied instruments and merged effect compatibility.

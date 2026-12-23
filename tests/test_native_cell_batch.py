@@ -94,6 +94,18 @@ class BatchTests(unittest.TestCase):
             with self.subTest(error=error,command=bad): self.reject(port,bad,error)
         self.assertEqual(self.request(port,'status')['actions'],0)
 
+    def test_noise_value_stored_on_noise_and_rejects_whole_batch_elsewhere(self):
+        port = self.start()
+        fields = self.batch(port, [(3,0,0),(0,0,0)], [0,1]).split()
+        fields[8:10] = ['003', '1c0000000000000000000000']
+        bad = fields.copy(); bad[14:16] = fields[8:10]
+        self.reject(port, ' '.join(bad), 'inapplicable')
+        self.assertEqual(self.request(port,'status')['actions'],0)
+        reply = self.request(port, ' '.join(fields))
+        self.assertTrue(reply['ok'], reply)
+        self.assertEqual(reply['cells'][0]['after'][:4], '0502')
+        self.assertEqual(self.context(port,'0 3 0 0')['cell'][:4], '0502')
+
     def test_all_noop_preserves_redo_and_mixed_noop_is_one_action(self):
         port = self.start()
         changed = self.batch(port,[(0,0,0)],[1])

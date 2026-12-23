@@ -8,8 +8,10 @@ EF_COUNT = 45
 # Source/FamiTrackerTypes.h MIDI_NOTE): octave=(16+v)//12, note=(16+v)%12+1.
 NOISE_TABLE = ' '.join(f'{v:X}-#={(16 + v) % 12 + 1}/{(16 + v) // 12}' for v in range(16))
 CELL_GUIDE = (
-    'Noise: the note field holds a noise value 0-#..F-# (as dnft_frame_matrix shows it), '
-    'written as note/octave exactly from this table: ' + NOISE_TABLE + '. '
+    'Noise: write changes.noise 0..15, the value dnft_frame_matrix shows as 0-#..F-#; do not combine it '
+    'with note. The tracker rejects it as inapplicable on any other channel. Tracker builds without this '
+    'field reject it out_of_range; there, write the same value as note/octave exactly from this table: '
+    + NOISE_TABLE + '. '
     'Any other pitched note/octave on Noise is rejected out_of_range; volume 0..15 works normally. '
     'Triangle volume: 0 silences; 1..15 all play at the same full level (no volume steps); '
     'Triangle notes are ordinary pitched notes.')
@@ -17,7 +19,7 @@ CHANNEL_GUIDE = (
     'Channel guide for writing cells. Identify a channel by its id/chip from dnft_frame_matrix or '
     'dnft_track_context before writing; 2A03 ids are 0 Pulse 1, 1 Pulse 2, 2 Triangle, 3 Noise, 4 DPCM. '
     'Pulse: pitched notes; volume 0..15 is real loudness; duty comes from the instrument or the V effect. '
-    + CELL_GUIDE + ' dnft_set_pitch rejects Noise (inapplicable); use dnft_set_cell(s) with the table. '
+    + CELL_GUIDE + ' dnft_set_pitch rejects Noise (inapplicable); use dnft_set_cell(s) with changes.noise. '
     "DPCM: note plus instrument select a sample through the instrument's DPCM key map "
     '(dnft_dpcm_map), not a pitch. Effects and instruments must suit the channel; the tracker rejects '
     'incompatible ones as inapplicable, the same rule as the editor.')
@@ -37,6 +39,11 @@ def members(value, allowed, required=(), nonempty=True):
         raise ValueError('invalid fields')
 
 
+def noise_pair(value):
+    """Native note/octave stored for a noise value 0..15."""
+    return (16 + value) % 12 + 1, (16 + value) // 12
+
+
 def validate_patch(mask, patch):
     """Validate touched channel-independent fields only, never omitted bytes."""
     if not mask or bool(mask & 1) != bool(mask & 2):
@@ -45,9 +52,9 @@ def validate_patch(mask, patch):
         raise ValueError('unselected patch byte')
     if mask & 3:
         note, octave = patch[:2]
-        integer(note, 15)
+        integer(note, 31)  # 16..31 carry a noise value for the native channel check.
         integer(octave, 7)
-        if (note in (0, 13, 14) and octave != 0) or (note == 15 and octave > 3):
+        if (note > 15 and octave != 0) or (note in (0, 13, 14) and octave != 0) or (note == 15 and octave > 3):
             raise ValueError('noncanonical note')
     if mask & 4:
         integer(patch[2], 64)
@@ -68,7 +75,9 @@ def arguments(command, parameters):
     identity = pitch.hex_value(parameters['document_id'], 32)
     before = pitch.hex_value(parameters['expected_cell'], 24)
     changes = parameters['changes']
-    members(changes, ('note', 'instrument', 'volume', 'effects'))
+    members(changes, ('note', 'noise', 'instrument', 'volume', 'effects'))
+    if 'note' in changes and 'noise' in changes:
+        raise ValueError('ambiguous note')
     patch = bytearray(12)
     mask = 0
     if 'note' in changes:
@@ -76,6 +85,9 @@ def arguments(command, parameters):
         members(pair, ('note', 'octave'), ('note', 'octave'))
         patch[0] = integer(pair['note'], 15)
         patch[1] = integer(pair['octave'], 7)
+        mask |= 3
+    if 'noise' in changes:
+        patch[0] = 16 + integer(changes['noise'], 15)
         mask |= 3
     for field, index, maximum in [('instrument', 2, 64), ('volume', 3, 16)]:
         if field in changes:
@@ -128,6 +140,8 @@ def clean_reply(command, parameters, data):
     for i, value in enumerate(patch):
         if mask & (1 << i):
             expected[i] = value
+    if mask & 3 and patch[0] > 15:
+        expected[0], expected[1] = noise_pair(patch[0] - 16)
     if (checked['document_id'] != parameters['document_id'] or before != parameters['expected_cell'] or
         after != expected.hex() or type(data.get('changed')) is not bool or data['changed'] != (before != after)):
         raise ValueError('result mismatch')

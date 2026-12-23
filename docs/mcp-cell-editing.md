@@ -113,6 +113,7 @@ Useful patches (same grammar, fresh identity/before required each time):
 |---|---|---|
 | Clear note only | `003` | `000000000000000000000000` |
 | Echo index 3 | `003` | `0f0300000000000000000000` |
+| Noise value `C-#` (note byte 16 + value, octave 0; Noise only) | `003` | `1c0000000000000000000000` |
 | Clear instrument only | `004` | `000040000000000000000000` |
 | Clear effect slot 3 ID, retain its parameter | `400` | `000000000000000000000000` |
 | Set effect slot 3 parameter to 42, retain its ID | `800` | `00000000000000000000002a` |
@@ -128,6 +129,7 @@ merging. Corrupt/unusual omitted bytes are preserved, not revalidated or repaire
 | Note pair | NONE `0/0`, RELEASE `13/0`, HALT `14/0`; ECHO `15/index` with index 0..3 |
 | Pitched note | Tonal and DPCM: note 1..12, octave 0..7 |
 | Noise note | Same note/octave representation, but MIDI `12*octave+note-1` must be 16..31 (boundaries `5/1`, `8/2`) |
+| Noise value | Note byte 16..31 with octave 0 means noise value 0..15. Only the Noise channel accepts it; other channels answer `inapplicable`. It is stored, and returned in `after`, as the note/octave above |
 | Instrument | Occupied slot 0..63, accepted by native channel compatibility; DPCM additionally requires 2A03. Empty 64 clears. Hold 255 cannot be assigned |
 | Volume | 0..16, with 16 meaning empty |
 | Effect | Numeric raw ID less than `EF_COUNT`, then native `IsEffectCompatible` on the **merged ID/parameter pair** |
@@ -140,7 +142,13 @@ The adapter therefore publishes a channel guide (`tools/dnft_mcp_cell.py`
 (`CELL_GUIDE`) at the end of the `dnft_set_cell` and `dnft_set_cells`
 descriptions. It changes no validation or protocol.
 
-Noise values as `dnft_frame_matrix` labels them, and the note/octave to write:
+Write noise with `changes: {"noise": 0..15}`, in `dnft_set_cell` and
+`dnft_set_cells`. It cannot be combined with `note`. The tracker checks the
+channel itself, so a noise value sent to a pitched channel is rejected instead
+of becoming a note. Tracker builds without this field reject it as
+`out_of_range` and change nothing.
+
+Noise values as `dnft_frame_matrix` labels them, and the note/octave they are stored as:
 
 | Noise | 0-# | 1-# | 2-# | 3-# | 4-# | 5-# | 6-# | 7-# | 8-# | 9-# | A-# | B-# | C-# | D-# | E-# | F-# |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|

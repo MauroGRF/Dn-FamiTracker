@@ -236,6 +236,13 @@ class BatchNativeMCPTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result['before']['raw'],entry['expected_cell'])
                 address = f"0 {entry['channel']} {entry['pattern']} {entry['row']}"
                 self.assertEqual(self.context(port,address)['cell'],result['after']['raw'])
+            noise = self.entries(port,[(3,0,0)])
+            noise[0]['changes'] = dict(noise=12)
+            reply = await client.call_tool('dnft_set_cells',dict(args,cells=noise))
+            self.assertFalse(reply.is_error,reply.model_dump_json())
+            self.assertEqual(reply.structured_content['cells'][0]['after']['raw'][:4],'0502')
+            self.control(port,1)
+            applied = self.request(port,'status')
             bad = copy.deepcopy(args)
             for entry in bad['cells']:
                 entry['expected_cell'] = self.context(port,f"0 {entry['channel']} {entry['pattern']} {entry['row']}")['cell']

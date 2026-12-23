@@ -15,6 +15,8 @@ ROOT=pathlib.Path.cwd(); BASE='394294934bec666d15c885ca6f05e18163ac261a'; TOKEN=
 sys.path.insert(0,str(ROOT/'tools'))
 from dnft_mcp_cell import CELL_GUIDE
 GUIDE_POINTER='Noise and Triangle value rules are listed at the end.\n'
+NOISE_POINTER='atomic note {note,octave} or noise 0..15, instrument'
+NOISE_FIELD={'maximum':15,'minimum':0,'title':'Noise','type':'integer'}
 ADDITIVE_VERBS={'frame_context','edit_frames','render_wav','render_status'}
 ADDITIVE_TOOLS={'dnft_frame_context','dnft_edit_frames','dnft_media_jobs','dnft_oscilloscope_start',
                 'dnft_oscilloscope_status','dnft_audio_analysis_start','dnft_audio_analysis_status',
@@ -320,12 +322,17 @@ async def compare():
   for key in bi:b[key]+=bi[key];c[key]+=ci[key]
   bc=await capture_cells(base,bwork);cc=await capture_cells(ROOT,cwork)
   for key in bc:b[key]+=bc[key];c[key]+=cc[key]
-  # The channel guide is the only permitted legacy description change; strip its
-  # exact text so every other schema/description byte stays compared.
+  # The channel guide and the optional noise field are the only permitted legacy
+  # changes; strip their exact text and schema so every other schema/description byte stays compared.
   for name in ('dnft_set_cell','dnft_set_cells'):
    text=c['schemas'][name]['description']
    assert text.count(CELL_GUIDE)==1 and text.rstrip().endswith(CELL_GUIDE),('channel guide',name)
    text=text.replace(CELL_GUIDE,'').replace(GUIDE_POINTER,'')
+   if name=='dnft_set_cell':
+    assert text.count(NOISE_POINTER)==1,('noise pointer',name)
+    text=text.replace(NOISE_POINTER,'atomic note {note,octave}, instrument')
+   changes=c['schemas'][name]['inputSchema']['$defs']['CellChanges']
+   assert changes['properties'].pop('noise',None)==NOISE_FIELD and 'noise' not in changes.get('required',[]),('noise field',name)
    c['schemas'][name]['description']=text.rstrip()
    b['schemas'][name]['description']=b['schemas'][name]['description'].rstrip()
   # The requested additive probe command necessarily appears in argparse usage.

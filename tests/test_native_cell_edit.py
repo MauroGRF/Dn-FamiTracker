@@ -64,7 +64,7 @@ class CellTests(unittest.TestCase):
         port = self.start()
         for channel in (0, 3, 4):
             ctx = self.context(port, f'0 {channel} 0 0')
-            for note, octave in [(0, 1), (13, 1), (14, 1), (15, 4), (16, 0), (255, 255), (1, 8)]:
+            for note, octave in [(0, 1), (13, 1), (14, 1), (15, 4), (32, 0), (255, 255), (1, 8)]:
                 self.reject_change(port, ctx, {0: note, 1: octave}, 'out_of_range')
         ctx = self.context(port, '0 6 0 0')
         self.reject_change(port, ctx, {0: 0, 1: 0}, 'inapplicable')
@@ -79,6 +79,23 @@ class CellTests(unittest.TestCase):
             pairs = [(5, 1), (8, 2)] if channel == 3 else [(1, 0), (12, 7)]
             for note, octave in pairs + [(0, 0), (13, 0), (14, 0)] + [(15, i) for i in range(4)]:
                 ctx = self.accept_change(port, ctx, {0: note, 1: octave})
+
+    def test_noise_value_is_stored_as_native_note_only_on_noise(self):
+        port = self.start()
+        for value in range(16):
+            ctx = self.context(port, '0 3 254 0')
+            reply = self.request(port, self.change(ctx, {0: 16 + value, 1: 0, 3: 9}))
+            note, octave = (16 + value) % 12 + 1, (16 + value) // 12
+            expected = bytes([note, octave]).hex() + ctx['cell'][4:6] + '09' + ctx['cell'][8:]
+            self.assertEqual((reply['ok'], reply['after']), (True, expected))
+            self.assertEqual(self.context(port, '0 3 254 0')['cell'], expected)
+        for channel in (0, 2, 4, 5, 6):  # tonal, DPCM and unknown channels
+            ctx = self.context(port, f'0 {channel} 0 0')
+            for value in (16, 31):
+                self.reject_change(port, ctx, {0: value, 1: 0}, 'inapplicable')
+        ctx = self.context(port, '0 3 0 0')
+        for note, octave in [(16, 1), (31, 7), (32, 0)]:
+            self.reject_change(port, ctx, {0: note, 1: octave}, 'out_of_range')
 
     def test_instrument_occupied_compatible_clear_not_hold(self):
         port = self.start()

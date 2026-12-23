@@ -138,6 +138,18 @@ template<class Doc> bool InRange(const Address &r, const Doc &doc)
 		r.channel < MAX_CHANNELS && r.pattern < MAX_PATTERN && r.row < MAX_PATTERN_LENGTH &&
 		r.row < doc.GetPatternLength(r.track);
 }
+// Patch note 16+v with octave 0 addresses noise value v (0..15) by meaning, so a value
+// meant for Noise can never become a pitched note elsewhere. It is stored as MIDI 16+v.
+inline const char *ResolveNoiseValue(int channel, std::array<unsigned char, 12> &raw)
+{
+	const unsigned char value = raw[0];
+	if (value < 16 || value > 31) return nullptr;
+	if (raw[1] != 0) return "out_of_range";
+	if (channel != CHANID_NOISE) return "inapplicable";
+	raw[0] = static_cast<unsigned char>(value % NOTE_RANGE + 1);
+	raw[1] = static_cast<unsigned char>(value / NOTE_RANGE);
+	return nullptr;
+}
 // Numeric validation is portable. Instrument occupancy/type and effect compatibility
 // require the locked native adapter, and must run before capacity/history changes.
 inline const char *ValidateCell(const Request &r, int channel, const std::array<unsigned char, 12> &raw)
@@ -182,7 +194,10 @@ const char *Prepare(const Request &r, const Doc &doc, Note &before, Note &after)
 		auto merged = r.before;
 		for (size_t i = 0; i < merged.size(); ++i)
 			if (r.mask & (1U << i)) merged[i] = r.patch[i];
-		if (auto *error = ValidateCell(r, doc.GetChannelType(r.channel), merged)) return error;
+		const int channel = doc.GetChannelType(r.channel);
+		if (r.mask & 3)
+			if (auto *error = ResolveNoiseValue(channel, merged)) return error;
+		if (auto *error = ValidateCell(r, channel, merged)) return error;
 		after = Decode<Note>(merged);
 		return nullptr;
 	}
