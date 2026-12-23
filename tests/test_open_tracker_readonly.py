@@ -14,6 +14,7 @@ from unittest import mock
 
 TOOLS = Path(__file__).resolve().parents[1] / 'tools'
 sys.path.insert(0, str(TOOLS))
+import dnft_agent_panel
 import dnft_bridge_config
 
 SCRIPT = TOOLS / 'open_tracker_readonly.py'
@@ -45,6 +46,7 @@ class OpenTrackerTests(unittest.TestCase):
                 mock.patch.object(sys, 'argv', [SCRIPT.name, *args]), \
                 mock.patch.object(dnft_bridge_config, 'load_config', return_value=config) as load, \
                 mock.patch('os.execvpe') as execute, \
+                mock.patch.object(dnft_agent_panel, 'launch') as self.panel, \
                 contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
             try:
                 runpy.run_path(str(SCRIPT), run_name='__main__')
@@ -72,6 +74,7 @@ class OpenTrackerTests(unittest.TestCase):
             'wine', ['wine', str(TOOLS.parent /
                                'artifacts/mcp-audio-render/dc24d1ca/candidate/app/Dn-FamiTracker.exe')],
             expected)
+        self.panel.assert_called_once_with()
 
     def test_default_preserves_desktop_and_removes_inherited_bridge_settings(self):
         self.assert_launch([], allow_write=False)
@@ -91,6 +94,7 @@ class OpenTrackerTests(unittest.TestCase):
                 )
                 load.assert_not_called()
                 execute.assert_not_called()
+                self.panel.assert_not_called()
 
     def test_help_has_no_credential_or_launch_effects(self):
         code, stdout, stderr, load, execute, _, _ = self.run_launcher(['--help'])
@@ -102,6 +106,7 @@ class OpenTrackerTests(unittest.TestCase):
         self.assertIn('child native environment only', stdout)
         load.assert_not_called()
         execute.assert_not_called()
+        self.panel.assert_not_called()
 
     def test_desktop_entries_have_separate_explicit_permissions(self):
         root = '/desktop/project with spaces/Dn-FamiTracker'
@@ -137,6 +142,7 @@ class OpenTrackerTests(unittest.TestCase):
                          'open_tracker_readonly.py: error: unrecognized arguments: --unknown\n')
         load.assert_not_called()
         execute.assert_not_called()
+        self.panel.assert_not_called()
 
 
 if __name__ == '__main__':

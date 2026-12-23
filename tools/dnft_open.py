@@ -11,6 +11,7 @@ from pathlib import Path
 import socket
 import subprocess
 
+import dnft_agent_panel
 import dnft_media
 from open_tracker_readonly import EXE, tracker_environment
 
@@ -86,5 +87,6 @@ def start(config, module=None):
         try:
             code = child.wait(timeout=STARTUP_CHECK)
         except subprocess.TimeoutExpired:
+            dnft_agent_panel.launch()
             return {'state': 'starting', 'write_enabled': False, 'module': module}
         raise RuntimeError(f'the tracker closed at once (exit code {code})')

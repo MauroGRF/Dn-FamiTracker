@@ -53,6 +53,9 @@ class OpenTests(unittest.TestCase):
             'DNFT_MODULES_DIR': str(self.modules), 'DNFT_MEDIA_ROOT': str(self.root / 'media'),
             'DNFT_BRIDGE_ALLOW_WRITE': '1', 'dnft_bridge_allow_write': '1',
         }
+        launch = mock.patch.object(dnft_open.dnft_agent_panel, 'launch')
+        self.panel = launch.start()
+        self.addCleanup(launch.stop)
         for patch in (mock.patch.dict(os.environ, environment),
                       mock.patch.object(dnft_open, 'EXE', self.exe),
                       mock.patch.object(dnft_open, 'TRACKER_NAME', 'fake-tracker.exe')):
@@ -101,6 +104,7 @@ class OpenTests(unittest.TestCase):
         reply = dnft_open.start(self.config, 'demo/song one.ftm')
         self.assertEqual(reply, {'state': 'already_running', 'module': None})
         self.assertEqual([child.pid for child in dnft_open._CHILDREN], [first])
+        self.panel.assert_called_once_with()
 
     def test_simultaneous_opens_launch_one_tracker(self):
         running = dnft_open._process_running

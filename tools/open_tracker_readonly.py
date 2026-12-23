@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 from dnft_bridge_config import bridge_environment, load_config
+import dnft_agent_panel
 import dnft_media
 
 
@@ -36,6 +37,7 @@ def main():
                         help='Permit writes in the child native environment only (default: read-only).')
     args = parser.parse_args()
     config = load_config(REPO / '.dnft-private/bridge.json', create=False)
+    dnft_agent_panel.launch()  # Idle until the user sends a prompt from the panel.
     os.execvpe('wine', ['wine', str(EXE)], tracker_environment(config, allow_write=args.allow_write))
 
 
