@@ -133,6 +133,10 @@
 #define IDC_AGENT_STATUS                1902
 #define IDC_AGENT_STOP                  1903
 #define IDC_AGENT_NEW                   1904
+#define IDC_AGENT_NAME                  1905
+#define IDC_AGENT_NAME_LABEL            1906
+#define IDC_AGENT_TRANSCRIPT_LABEL      1907
+#define IDC_AGENT_PROMPT_LABEL          1908
 #define ID_MODULE_AGENT_PANEL           33215
 #define IDS_BOOKMARK_EMPTY              182
 #define IDD_CONFIG_GENERAL              183
@@ -919,7 +923,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        381
 #define _APS_NEXT_COMMAND_VALUE         33216
-#define _APS_NEXT_CONTROL_VALUE         1905
+#define _APS_NEXT_CONTROL_VALUE         1909
 #define _APS_NEXT_SYMED_VALUE           179
 #endif
 #endif
