@@ -188,7 +188,8 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 	if (Clock::now() >= s.deadline) { s.CloseClient(); return; }
 	if (s.output.empty()) {
 		char buffer[8192];
-		const size_t chunk = (BatchPrefix(s.input) || BatchPrefix(s.input,"edit_frames ")) ? sizeof(buffer) : MaxRequest + 1;
+		const size_t chunk = (BatchPrefix(s.input) || BatchPrefix(s.input,"edit_frames ") ||
+			BatchPrefix(s.input,"panel_text ")) ? sizeof(buffer) : MaxRequest + 1;
 		int count = recv(s.client, buffer, static_cast<int>(chunk), 0);
 		if (count == 0) { s.CloseClient(); return; }
 		if (count < 0) {
@@ -200,7 +201,8 @@ void AgentBridge::Poll(const std::function<std::string()> &snapshot,
 		const bool frameBatch = BatchPrefix(s.input,"edit_frames ");
 		const bool batch = BatchPrefix(s.input) || frameBatch;
 		const auto requestLimit = frameBatch ? LocalAgentFrameBatch::RequestCap :
-			batch ? LocalAgentCellBatch::RequestCap : MaxRequest;
+			batch ? LocalAgentCellBatch::RequestCap :
+			BatchPrefix(s.input,"panel_text ") ? LocalAgentPanel::RequestCap : MaxRequest;
 		if (s.input.size() > requestLimit) s.output = Error("too_large");
 		else if (s.input.find('\n') != std::string::npos) {
 			auto tab = s.input.find('\t');
@@ -267,4 +269,6 @@ const AgentMediaPath &AgentBridge::MediaDirectory() const
 	static const AgentMediaPath none;
 	return state ? state->mediaDirectory : none;
 }
+bool AgentBridge::Enabled() const { return state != nullptr; }
+bool AgentBridge::AllowWrite() const { return state && state->allowWrite; }
 AgentBridge &LocalAgentBridge() { static AgentBridge bridge; return bridge; }

@@ -8,12 +8,13 @@
 #include "LocalAgentFrameInspection.h"
 #include "LocalAgentFramePattern.h"
 #include "LocalAgentFrameInsertion.h"
+#include "LocalAgentPanel.h"
 #include "LocalAgentRender.h"
 #include <algorithm>
 #include <string>
 
 namespace LocalAgentInspection {
-enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix, SetFramePattern, InsertFrame, SetCells, FrameContext, EditFrames, RenderWav, RenderStatus };
+enum class Kind { Status, Context, Order, Notes, Instruments, Macro, Dpcm, Patch, Wave, Modulation, EditContext, SetPitch, SetCell, FrameMatrix, SetFramePattern, InsertFrame, SetCells, FrameContext, EditFrames, RenderWav, RenderStatus, Panel };
 struct Request {
 	Kind kind = Kind::Status;
 	LocalAgentEdit::Request edit;
@@ -23,6 +24,7 @@ struct Request {
 	LocalAgentFramePattern::Request framePattern;
 	LocalAgentFrameInsertion::Request insertion;
 	LocalAgentRender::Request render;
+	LocalAgentPanel::Request panel;
 	unsigned int track = 0, channel = 0, pattern = 0, start = 0;
 	unsigned int slot = 0, selector = 0;
 };
@@ -45,6 +47,10 @@ inline const char *Parse(const std::string &text, Request &request)
 	if (verb == "frame_context" || verb == "edit_frames") {
 		request.kind = verb == "frame_context" ? Kind::FrameContext : Kind::EditFrames;
 		return LocalAgentFrameBatch::Parse(text, request.frames);
+	}
+	if (LocalAgentPanel::IsVerb(verb)) {
+		request.kind = Kind::Panel;
+		return LocalAgentPanel::Parse(text, request.panel);
 	}
 	if (verb == "render_wav") {
 		request.kind = Kind::RenderWav;

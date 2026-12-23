@@ -27,6 +27,8 @@ public:
 	// DNFT_AGENT_MEDIA_DIR read once at startup (launcher, tracker env only);
 	// empty when unset or invalid. Never taken from a request.
 	const AgentMediaPath &MediaDirectory() const;
+	bool Enabled() const;
+	bool AllowWrite() const;	// Startup write opt-in; false while disabled.
 private:
 	struct State;
 	std::unique_ptr<State> state;
