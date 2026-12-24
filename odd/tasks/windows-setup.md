@@ -1,0 +1,31 @@
+# Windows package with MCP setup
+
+Objective: someone on Windows unzips a folder, runs `setup.bat` and controls the tracker from the agent they already use. Branch `feat/windows-setup`, stacked on `feat/agent-panel`. Delivery: ask-on-risk. Tests: `artifacts/mcp-venv/bin/python -m unittest discover -s tests -p <module>.py`, plus a Windows CI job.
+
+## Specs
+
+- S1. User: "windows primero"; "lo que si me interesaria es que por lo menos los mcps sean faciles de configurar quizas via scripts." The accepted plan: the person downloads a `.zip`, runs `setup.bat`, which prepares Python, creates the private configuration, detects the installed agents and asks which ones get the tracker; then opens the tracker from a shortcut and talks to their agent.
+- S2. Setup copies each agent's configuration before changing it, and has an option to undo the registration.
+- S3. The private connection key works on Windows and only the current user can read it (administrators and the system are out of reach of this protection).
+- S4. An agent can open the tracker on Windows with `dnft_open`: read-only, one instance, confined modules, as on Linux.
+- S5. First version: MCP only. The agent panel, audio render, analysis and oscilloscope are not offered on Windows.
+- S6. Installation is checked automatically on GitHub's Windows; someone tries it on a real PC before it is published. Publishing needs the user's explicit permission.
+- S7. The package carries the licenses, points to the exact source it was built from and says it is a modified, unofficial version.
+- Linux behavior does not change.
+
+Agents: Claude Code, Codex, OpenCode and Antigravity, each through its own `mcp add` command. Pi's documentation does not mention MCP, so it gets the generic snippet only (assumption: a Pi extension may read it).
+
+## Tasks
+
+- T1 | S3 | inline | done, Windows CI pending | Private configuration on Windows.
+- T2 | S4, S5 | inline | done, Windows CI pending | Launcher, `dnft_open` and tool list on Windows.
+- T3 | S1, S2 | inline | done, 8/8 plus the four real agent programs (L3) | `tools/dnft_setup.py` and `.bat` files.
+- T4 | S1, S6, S7 | inline | written, Windows CI pending | Package builder with portable Python, CI job, guide.
+- T5 | S1-S7 | delegated (high-risk items 2 and 5) | pending | Independent verification.
+
+## Log
+
+L1. 2026-12-23 User verbatim: "windows primero, por que no hay integracion con llms de forma general? como opencode pi y codex? que raro que sea complejo. igual no hay problema. lo que si me interesaria es que por lo menos los mcps sean faciles de configurar quizas via scripts." Then, to the proposed first version (MCP plus `setup.bat`, no panel on Windows): "si, hazlo".
+L2. 2026-12-23 Decisions: ship the official portable Python with the dependencies installed, so nothing is downloaded or installed on the user's PC; keep the key in the user's local application data, outside the unzipped folder; register through each agent's own command instead of editing its files.
+L3. 2026-12-23 Evidence before CI. A trial package ran in a separate Wine prefix: setup, both start files, read, refused edit, edit, single instance, dnft_open and a tracker that outlives the agent, 20/20 checks. Setup tests 8/8 on Linux and Wine. The real Claude Code, Codex, OpenCode and Antigravity programs were connected, connected again and disconnected in a throwaway home. Wine's icacls does nothing, so three checks of the shared-key rejection can only be decided on real Windows.
+L4. 2026-12-23 Decision: some MCP clients end every program they started, which would close a tracker with unsaved work. dnft_open refuses there and asks the user to use start-tracker.bat. Which agents do this on Windows is unknown until tried on a real PC. OpenCode has no remove command: its JSON is edited after a copy, and a file with comments is left to the person.
