@@ -17,11 +17,11 @@ Agents: Claude Code, Codex, OpenCode and Antigravity, each through its own `mcp 
 
 ## Tasks
 
-- T1 | S3 | inline | done, Windows CI pending | Private configuration on Windows.
-- T2 | S4, S5 | inline | done, Windows CI pending | Launcher, `dnft_open` and tool list on Windows.
+- T1 | S3 | inline | done, Windows CI passed (L9) | Private configuration on Windows.
+- T2 | S4, S5 | inline | done, Windows CI passed (L9) | Launcher, `dnft_open` and tool list on Windows.
 - T3 | S1, S2 | inline | done, 8/8 plus the four real agent programs (L3) | `tools/dnft_setup.py` and `.bat` files.
-- T4 | S1, S6, S7 | inline | written, Windows CI pending | Package builder with portable Python, CI job, guide.
-- T5 | S1-S7 | delegated (high-risk items 2 and 5) | pending | Independent verification.
+- T4 | S1, S6, S7 | inline | written, Windows CI passed (L9) | Package builder with portable Python, CI job, guide.
+- T5 | S1-S7 | delegated (high-risk items 2 and 5) | done, two blockers fixed and rechecked (L6, L7) | Independent verification.
 
 ## Log
 
@@ -33,3 +33,4 @@ L5. 2026-12-23 User chose the public fork over a private repository, verbatim: "
 L6. 2026-12-23 Independent verifier: two blockers. A Windows-only test shared the key file and then expected to reuse it, so CI could not pass; removing OpenCode replaced a linked settings file while reporting success. Both fixed with tests. Also fixed: a tracker that an outer job would still close, a failed reconnection that dropped the working entry, one agent's unreadable settings stopping the others, an ignored tasklist failure, and the message when another program holds the port. Setup 11/11 on Linux; Windows tests 9/9 plus one skipped and 20/20 end-to-end checks in Wine. Wine does not report job limits, so the nested job case needs the Windows runner.
 L7. 2026-12-23 Recheck: both blockers fixed. Two of its minor findings fixed too: a failed reconnection no longer drops the entry for other reasons, and a stalled start by hand is reported. Remaining limit: only the nearest job is examined. Run 51499371367 on 37c0da0d, first real Windows: all builds passed; key and nested job tests 10/10, setup 11 with one POSIX-only skip, end-to-end check stopped at start-tracker.bat, whose pause hid the error code. Fixed.
 L8. 2026-12-24 Run 51502465727 on 08a3c8c1: 16 end-to-end checks passed on real Windows, including the edit. dnft_open then refused to open the tracker because it would close with the agent. The check now reports the job limits of the runner and, when the runner itself forbids leaving, repeats that part from a process started outside it.
+L9. 2026-12-24 Run 51503997809 on d3a41dd9: success. All builds, the key and nested job tests 10/10, setup 11 with one POSIX-only skip, and every end-to-end check on real Windows. The earlier refusal came from the runner: its job does not let programs leave. Started outside that job, the agent opened the tracker, read only, and it stayed open after the agent closed. Pending: a person on a real PC with real agents, then the user's decision about a release.
