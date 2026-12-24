@@ -2,18 +2,21 @@
 
 The agent never chooses the executable or the write mode: editing stays a human
 choice (tools/open_tracker_readonly.py --allow-write). A module is named by its
-path relative to one folder (default artifacts/agent-modules, override
-DNFT_MODULES_DIR). The tracker is never closed or asked to replace a module.
+path relative to one folder (default artifacts/agent-modules, modules/ in
+the Windows package, override DNFT_MODULES_DIR). The tracker is never closed or asked to replace a module.
 """
-import fcntl
 import os
 from pathlib import Path
 import socket
 import subprocess
 
-import dnft_agent_panel
 import dnft_media
-from open_tracker_readonly import EXE, tracker_environment
+if os.name == 'nt':
+    import dnft_windows
+else:
+    import fcntl
+    import dnft_agent_panel
+    from open_tracker_readonly import EXE, tracker_environment
 
 TRACKER_NAME = 'dn-famitracker.exe'
 SUFFIXES = ('.dnm', '.0cc', '.ftm')
@@ -22,13 +25,14 @@ _CHILDREN = []  # Kept so finished trackers are reaped by the next call.
 
 
 def modules_root():
-    return Path(os.environ.get('DNFT_MODULES_DIR') or dnft_media.REPO / 'artifacts' / 'agent-modules').resolve()
+    default = 'modules' if os.name == 'nt' else 'artifacts/agent-modules'
+    return Path(os.environ.get('DNFT_MODULES_DIR') or dnft_media.REPO / default).resolve()
 
 
 def module_path(value):
     """Resolve a relative module name; symlinks may not leave the modules folder."""
     if (type(value) is not str or not 1 <= len(value) <= 255 or not value.isprintable()
-            or '\\' in value or Path(value).is_absolute() or '..' in Path(value).parts
+            or '\\' in value or ':' in value and os.name == 'nt' or Path(value).is_absolute() or '..' in Path(value).parts
             or Path(value).suffix.lower() not in SUFFIXES):
         raise ValueError('module must be a relative .dnm, .0cc or .ftm path inside the modules folder')
     base = modules_root()
@@ -65,6 +69,10 @@ def _port_in_use(port):
 
 def start(config, module=None):
     path = None if module is None else module_path(module)
+    if os.name == 'nt':
+        if not dnft_windows.open_tracker(config, path):
+            return {'state': 'already_running', 'module': None}
+        return {'state': 'starting', 'write_enabled': False, 'module': module}
     if not EXE.is_file():
         raise FileNotFoundError('the pinned tracker build is not installed on this machine')
     if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):

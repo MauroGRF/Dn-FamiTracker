@@ -33,8 +33,9 @@ import dnft_mcp_frame_batch as frame_batch
 import dnft_mcp_render as render
 import dnft_media as media
 import dnft_open as opener
-import dnft_oscilloscope as oscilloscope
-import dnft_audio_analysis as analysis
+if os.name != 'nt':
+    import dnft_oscilloscope as oscilloscope
+    import dnft_audio_analysis as analysis
 
 CONFIG = None
 PROBE = Path(__file__).resolve().with_name("agent_bridge_probe.py")
@@ -111,6 +112,13 @@ class ReadOnlyMCPServer(MCPServer):
 server = ReadOnlyMCPServer("Dn-FamiTracker", instructions=cell.CHANNEL_GUIDE, log_level="ERROR")
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False,
                             idempotent_hint=True, open_world_hint=False)
+# A console window would flash on every call when the agent has none.
+NO_WINDOW = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
+
+
+def media_tool(annotations):
+    """Register audio tools only where they work: they depend on the Linux setup."""
+    return (lambda function: function) if os.name == 'nt' else server.tool(annotations=annotations)
 
 
 def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
@@ -178,7 +186,7 @@ def query_bridge(command: str, **parameters: Any) -> dict[str, object]:
             raise ToolError(not_sent + str(error)) from None
     try:
         result = subprocess.run([sys.executable, str(PROBE), command, *positional],
-                                capture_output=True, text=True, timeout=4, check=False, env=env,
+                                capture_output=True, text=True, timeout=4, check=False, env=env, **NO_WINDOW,
                                 **({'input': body} if is_batch else {}))
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         raise ToolError(unavailable) from None
@@ -282,7 +290,7 @@ def query_frame_batch(command, parameters):
     try:
         result = subprocess.run([sys.executable, str(PROBE), command,
                                  *([] if writing else map(str, validated))],
-                                capture_output=True, text=True, timeout=4, check=False, env=env,
+                                capture_output=True, text=True, timeout=4, check=False, env=env, **NO_WINDOW,
                                 **({'input': validated} if writing else {}))
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         raise ToolError(unavailable) from None
@@ -323,7 +331,7 @@ def query_render(command, parameters):
             raise ToolError(str(error)) from None
     try:
         result = subprocess.run([sys.executable, str(PROBE), command, *positional],
-                                capture_output=True, text=True, timeout=4, check=False, env=env)
+                                capture_output=True, text=True, timeout=4, check=False, env=env, **NO_WINDOW)
     except (OSError, subprocess.TimeoutExpired, UnicodeError):
         raise ToolError(render.UNKNOWN if command == 'render_wav' else UNAVAILABLE) from None
     if result.returncode == 2:
@@ -671,8 +679,8 @@ def dnft_edit_frames(track: Slot, document_id: DocumentID,
                         expected_order=expected_order, operations=operations)
 
 
-@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
-                                       idempotent_hint=False, open_world_hint=False))
+@media_tool(ToolAnnotations(read_only_hint=False, destructive_hint=False,
+                            idempotent_hint=False, open_world_hint=False))
 def dnft_render_wav(track: Annotated[int, Field(ge=0, le=63)],
                     document_id: Annotated[str, Field(pattern=r'^[0-9a-f]{32}$')],
                     job: Annotated[str, Field(pattern=r'^[a-z0-9][a-z0-9-]{0,47}$')],
@@ -696,7 +704,7 @@ def dnft_render_wav(track: Annotated[int, Field(ge=0, le=63)],
     return query_render('render_wav', dict(track=track, mode=mode, amount=amount, document_id=document_id, job=job))
 
 
-@server.tool(annotations=READ_ONLY)
+@media_tool(READ_ONLY)
 def dnft_render_status() -> dict[str, object]:
     """Read the background WAV render: state idle|rendering|done|failed, job, file_index/file_count, current file, error.
 
@@ -750,7 +758,7 @@ def media_call(function, *args, **kwargs):
         raise ToolError(f'{type(exc).__name__}: {exc}') from None
 
 
-@server.tool(annotations=READ_ONLY)
+@media_tool(READ_ONLY)
 def dnft_media_jobs() -> dict[str, object]:
     """List media jobs that hold rendered WAVs: job id, master present, channel labels.
 
@@ -771,7 +779,7 @@ def dnft_media_jobs() -> dict[str, object]:
     return media_call(collect)
 
 
-@server.tool(annotations=MEDIA_START)
+@media_tool(MEDIA_START)
 def dnft_oscilloscope_start(job: JobID, options: dict[str, Any] | None = None) -> dict[str, object]:
     """Start a corrscope oscilloscope video render of a job's WAVs in the background.
 
@@ -789,13 +797,13 @@ def dnft_oscilloscope_start(job: JobID, options: dict[str, Any] | None = None) -
     return media_call(oscilloscope.start, job, options or {})
 
 
-@server.tool(annotations=READ_ONLY)
+@media_tool(READ_ONLY)
 def dnft_oscilloscope_status(job: JobID) -> dict[str, object]:
     """Read the oscilloscope task state; when done, the video path and size."""
     return media_call(oscilloscope.status, job)
 
 
-@server.tool(annotations=MEDIA_START)
+@media_tool(MEDIA_START)
 def dnft_audio_analysis_start(job: JobID, options: dict[str, Any] | None = None) -> dict[str, object]:
     """Start background signal analysis of a job's WAVs so an agent can "listen".
 
@@ -812,13 +820,13 @@ def dnft_audio_analysis_start(job: JobID, options: dict[str, Any] | None = None)
     return media_call(analysis.start, job, options or {})
 
 
-@server.tool(annotations=READ_ONLY)
+@media_tool(READ_ONLY)
 def dnft_audio_analysis_status(job: JobID) -> dict[str, object]:
     """Read the analysis task state; when done, a short per-file summary."""
     return media_call(analysis.status, job)
 
 
-@server.tool(annotations=READ_ONLY)
+@media_tool(READ_ONLY)
 def dnft_audio_analysis_report(job: JobID, channel: int | Literal['master'] | None = None,
                                start: float | None = None, end: float | None = None,
                                max_events: Annotated[int, Field(ge=1, le=2000)] = 100) -> dict[str, object]:

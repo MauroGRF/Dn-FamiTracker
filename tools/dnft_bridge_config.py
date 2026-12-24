@@ -1,4 +1,4 @@
-"""Private Linux project credentials; never replace an existing configuration."""
+"""Private bridge credentials; never replace an existing configuration."""
 import json
 import os
 from pathlib import Path
@@ -8,6 +8,10 @@ import stat
 
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / '.dnft-private/bridge.json'
 SETUP_ERROR = 'Private bridge configuration unavailable or unsafe. Run PROBAR-MCP.sh; check private file ownership and permissions.'
+if os.name == 'nt':
+    import dnft_windows_private as windows
+    DEFAULT_CONFIG = windows.DATA / 'bridge.json'
+    SETUP_ERROR = 'Private bridge configuration unavailable or unsafe. Run setup.bat again.'
 
 
 class ConfigError(Exception):
@@ -37,6 +41,10 @@ def _read(directory, name):
         if not stat.S_ISREG(info.st_mode) or info.st_size > 4096:
             raise ConfigError()
         raw = stream.read(4097)
+    return _parse(raw)
+
+
+def _parse(raw):
     if len(raw) > 4096:
         raise ConfigError()
     data = json.loads(raw, object_pairs_hook=_pairs)
@@ -47,12 +55,48 @@ def _read(directory, name):
     return data
 
 
+def _new_credentials():
+    with socket.socket() as reserve:
+        reserve.bind(('127.0.0.1', 0))
+        return {'port': reserve.getsockname()[1], 'token': os.urandom(32).hex()}
+
+
+def _load_windows(path, create):
+    temporary = None
+    try:
+        path = Path(os.path.abspath(path))
+        if create:
+            windows.create_directory(path.parent)
+        windows.check(path.parent, directory=True)
+        if create and not path.exists():
+            temporary = path.with_name('.bridge-' + os.urandom(16).hex())
+            with open(temporary, 'x') as stream:
+                json.dump(_new_credentials(), stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.rename(temporary, path)  # Fails on Windows when the name is taken.
+                temporary = None
+            except FileExistsError:
+                pass  # Another setup won; use its credentials.
+        windows.check(path, directory=False)
+        with open(path, 'rb') as stream:
+            return _parse(stream.read(4097))
+    except (OSError, ValueError, TypeError, RecursionError):
+        raise ConfigError() from None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
 def load_config(path=DEFAULT_CONFIG, *, create=False):
     """Read, or exclusively publish fully written credentials; errors never echo data.
 
     Walk directories with no-follow dirfds. Only the final private directory may
     be created, and only it must have mode 0700 and belong to the current uid.
     """
+    if os.name == 'nt':
+        return _load_windows(path, create)
     directory = None
     temporary = None
     try:
@@ -74,9 +118,7 @@ def load_config(path=DEFAULT_CONFIG, *, create=False):
         except FileNotFoundError:
             if not create:
                 raise
-        with socket.socket() as reserve:
-            reserve.bind(('127.0.0.1', 0))
-            data = {'port': reserve.getsockname()[1], 'token': os.urandom(32).hex()}
+        data = _new_credentials()
         candidate = '.bridge-' + os.urandom(16).hex()
         fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                      0o600, dir_fd=directory)
