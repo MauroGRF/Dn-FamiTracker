@@ -10,7 +10,7 @@ import dnft_media
 
 
 REPO = Path(__file__).resolve().parents[1]
-EXE = REPO / 'artifacts/agent-panel-build/8e27873b/candidate/app/Dn-FamiTracker.exe'
+EXE = REPO / 'artifacts/agent-panel-build/591ee40d/candidate/app/Dn-FamiTracker.exe'
 
 
 def tracker_environment(config, *, allow_write=False):
@@ -31,7 +31,7 @@ def tracker_environment(config, *, allow_write=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Open agent-panel candidate 8e27873b read-only by default.',
+    parser = argparse.ArgumentParser(description='Open agent-panel candidate 591ee40d read-only by default.',
                                      allow_abbrev=False)
     parser.add_argument('--allow-write', action='store_true',
                         help='Permit writes in the child native environment only (default: read-only).')

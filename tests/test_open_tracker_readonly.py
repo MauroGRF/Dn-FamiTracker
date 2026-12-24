@@ -72,7 +72,7 @@ class OpenTrackerTests(unittest.TestCase):
             expected['DNFT_BRIDGE_ALLOW_WRITE'] = '1'
         execute.assert_called_once_with(
             'wine', ['wine', str(TOOLS.parent /
-                               'artifacts/agent-panel-build/8e27873b/candidate/app/Dn-FamiTracker.exe')],
+                               'artifacts/agent-panel-build/591ee40d/candidate/app/Dn-FamiTracker.exe')],
             expected)
         self.panel.assert_called_once_with()
 
@@ -100,7 +100,7 @@ class OpenTrackerTests(unittest.TestCase):
         code, stdout, stderr, load, execute, _, _ = self.run_launcher(['--help'])
         self.assertEqual(code, 0)
         self.assertEqual(stderr, '')
-        self.assertIn('agent-panel candidate 8e27873b', stdout)
+        self.assertIn('agent-panel candidate 591ee40d', stdout)
         self.assertIn('--allow-write', stdout)
         self.assertIn('read-only by default', stdout)
         self.assertIn('child native environment only', stdout)
