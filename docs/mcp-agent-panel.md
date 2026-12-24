@@ -21,7 +21,7 @@
 ## What the agent can do
 
 - Claude Code gets only this project's MCP tools: no terminal, file, web, plugin or user-settings access, and it cannot open another tracker.
-- Codex keeps a few tools of its own that cannot be turned off, so it runs in a sandbox: your home folder is hidden except its own folder and this project, system services such as Docker and D-Bus and other drives are not reachable, and it can write only to its folder (not its settings, rules, hooks, skills or plugins), the panel's work folder and the audio job folder. Its terminal and web search are off. Your global `AGENTS.md` is left out, which keeps each request small.
+- Codex keeps a few tools of its own that cannot be turned off, so it runs in a sandbox: your home folder is hidden except its own folder and this project, system services such as Docker and D-Bus and other drives are not reachable, and it can write only to its folder (not its settings, rules, hooks, skills or plugins), the panel's work folder and the audio job folder. The network is shared, so the X11 display socket may still be reachable. Its terminal and web search are off. Your global `AGENTS.md` is left out, which keeps each request small.
 - It cannot edit unless you opened the tracker with editing enabled, and it cannot save the module.
 - The tracker stores no provider credentials and contacts no provider. The helper (`tools/dnft_agent_panel.py`) runs the agent under your account, so requests count against your plan, or your API key if you configured one. Nothing is spent until you press Send.
 - Your request and the song data the agent reads are sent to the agent's provider (Anthropic or OpenAI), as in any session with it.
