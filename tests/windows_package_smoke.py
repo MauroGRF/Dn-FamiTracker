@@ -71,7 +71,7 @@ async def frame(client):
     return await call(client, 'dnft_frame_context', {'track': 0})
 
 
-async def check(package, config):
+async def check(package, config, only_opening=False):
     server = StdioServerParameters(command=sys.executable, env=dict(os.environ),
                                    args=[str(package / 'tools/dnft_mcp.py'), '--config', str(config)])
 
@@ -115,6 +115,15 @@ async def check(package, config):
         expect('it opens read only', reply['write_enabled'] is False)
         expect('the opened tracker answers', await connected(client))
 
+    async def opened_by_agent():
+        with mock.patch('mcp.os.win32.utilities._create_job_object', return_value=None):  # As agents without jobs do.
+            await session(opening)
+        await asyncio.sleep(3)
+        expect('the tracker stays open when the agent closes', running())
+        close()
+
+    if only_opening:
+        return await opened_by_agent()
     code, output = script(package, 'start-tracker.bat')
     expect('start-tracker.bat', code == 0, output)
     await session(reading)
@@ -126,15 +135,70 @@ async def check(package, config):
     await session(editing)
     close()
     await session(tied)
-    with mock.patch('mcp.os.win32.utilities._create_job_object', return_value=None):  # As agents without jobs do.
-        await session(opening)
-    await asyncio.sleep(3)
-    expect('the tracker stays open when the agent closes', running())
-    close()
+    if can_leave_job():
+        await opened_by_agent()
+    else:
+        with mock.patch('mcp.os.win32.utilities._create_job_object', return_value=None):
+            await session(tied)
+        open_outside(package)
+
+
+def can_leave_job():
+    """Whether programs started here may outlive this environment; a CI runner can forbid it."""
+    code = ('import sys, win32api, win32job, dnft_windows; inside = win32job.IsProcessInJob('
+            'win32api.GetCurrentProcess(), None); print("job:", inside, inside and hex('
+            'win32job.QueryInformationJobObject(None, 9)["BasicLimitInformation"]["LimitFlags"]), flush=True); '
+            'sys.exit(dnft_windows._tied())')
+    print('note current process', end=' ', flush=True)
+    print(subprocess.run([sys.executable, '-c', code], capture_output=True, text=True).stdout.strip(), flush=True)
+    try:
+        print('note after leaving', end=' ', flush=True)
+        left = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True,
+                              creationflags=subprocess.CREATE_BREAKAWAY_FROM_JOB)
+        print(left.stdout.strip(), flush=True)
+        return left.returncode == 0
+    except PermissionError:
+        print('not allowed', flush=True)
+        return False
+
+
+def open_outside(package):
+    """Repeat the opening part from a process that Windows starts outside this environment."""
+    log = Path(os.environ['LOCALAPPDATA']) / 'outside.log'
+    command = subprocess.list2cmdline([sys.executable, str(Path(__file__).resolve()), str(package),
+                                       '--opening', os.environ['LOCALAPPDATA'], str(log)])
+    started = subprocess.run(
+        ['powershell', '-NoProfile', '-Command', '(Invoke-CimMethod -ClassName Win32_Process -MethodName Create '
+         '-Arguments @{CommandLine=$env:DNFT_SMOKE_COMMAND}).ReturnValue'],
+        env={**os.environ, 'DNFT_SMOKE_COMMAND': command}, capture_output=True, text=True, timeout=60)
+    expect('a process starts outside this environment', started.stdout.strip() == '0', started.stdout + started.stderr)
+    output = ''
+    for _ in range(90):
+        output = log.read_text('utf-8', 'replace') if log.exists() else ''
+        if 'finished' in output:
+            break
+        time.sleep(1)
+    print(output, flush=True)
+    expect('the agent opens the tracker outside this environment', 'finished ok' in output)
+
+
+def opening_only(package, data, log):
+    os.environ['LOCALAPPDATA'] = data
+    sys.stdout = sys.stderr = open(log, 'w', encoding='utf-8', buffering=1)
+    result = 'failed'
+    try:
+        can_leave_job()
+        asyncio.run(check(package, Path(data) / 'Dn-FamiTracker-Agent/bridge.json', only_opening=True))
+        result = 'ok'
+    finally:
+        subprocess.run(['taskkill', '/F', '/IM', TRACKER], capture_output=True)
+        print('finished', result, flush=True)
 
 
 def main():
     package = Path(sys.argv[1]).resolve()
+    if sys.argv[2:3] == ['--opening']:
+        return opening_only(package, *sys.argv[3:5])
     if running():
         raise SystemExit('close the open tracker first')
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
