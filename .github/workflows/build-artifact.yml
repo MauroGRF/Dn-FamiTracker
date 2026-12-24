@@ -99,3 +99,39 @@ jobs:
       with:
         name: Dn-FamiTracker_${{ env.commithash }}_${{ github.run_id }}_${{ matrix.platform }}_${{ matrix.configuration }}
         path: distribute/*_${{ matrix.platform }}_${{ matrix.configuration }}.7z
+  windows-agent-package:
+    needs: build-matrix-artifacts
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.14"
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: Dn-FamiTracker_*_x64_Release
+        path: tracker
+        merge-multiple: true
+    - name: Build package
+      shell: bash
+      run: |
+        7z x -oapp tracker/*.7z
+        python tools/build_windows_package.py --app app --commit "$GITHUB_SHA" --out "package/Dn-FamiTracker agents"
+    - name: Private key and setup checks with the packaged Python
+      shell: bash
+      run: |
+        "package/Dn-FamiTracker agents/python/python.exe" tests/test_dnft_windows.py -v
+        "package/Dn-FamiTracker agents/python/python.exe" tests/test_dnft_setup.py -v
+    - name: End-to-end check with the real tracker
+      shell: bash
+      run: '"package/Dn-FamiTracker agents/python/python.exe" tests/windows_package_smoke.py "package/Dn-FamiTracker agents"'
+    - uses: actions/upload-artifact@v4
+      with:
+        name: Dn-FamiTracker-agents_${{ github.run_id }}_x64
+        path: |
+          package/
+          !package/**/__pycache__/**
+        if-no-files-found: error

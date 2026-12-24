@@ -1,0 +1,2 @@
+# Python packages of the Windows package (tools/build_windows_package.py).
+mcp==2.3.0
