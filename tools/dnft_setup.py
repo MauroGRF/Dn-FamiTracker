@@ -88,8 +88,8 @@ def report(agent, copies, problem=None, detail=''):
 def connect(agent):
     copies = backup(agent)
     ok, detail = run(agent, agent.add + server_command())
-    if not ok and agent.connected() and agent.remove:
-        # Some agents refuse to replace an entry, such as one from an older folder.
+    if not ok and 'exist' in detail.lower() and agent.connected() and agent.remove:
+        # Claude Code refuses to replace an entry, such as one from an older folder.
         if run(agent, agent.remove)[0]:
             ok, detail = run(agent, agent.add + server_command())
     if not (ok and agent.connected()):

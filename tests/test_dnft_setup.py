@@ -16,7 +16,7 @@ from pathlib import Path
 args = sys.argv[1:]
 with open({log!r}, 'a') as log:
     log.write(json.dumps([{name!r}, *args]) + '\\n')
-if {broken!r}:
+if {broken!r} and args[:2] == ['mcp', 'add']:
     print('login expired')
     sys.exit(1)
 path = Path({settings!r})

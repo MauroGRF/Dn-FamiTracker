@@ -95,12 +95,13 @@ def _run_starter(module, by_hand, env):
             *([str(module)] if module else [])]
     options = dict(env=env, timeout=30, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
-        return subprocess.run(argv, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_BREAKAWAY_FROM_JOB,
-                              **options).returncode
-    except PermissionError:  # The job of the caller does not let its programs outlive it.
-        if not by_hand:
-            return TIED
-        return subprocess.run(argv, creationflags=subprocess.CREATE_NO_WINDOW, **options).returncode
+        try:
+            return subprocess.run(argv, creationflags=subprocess.CREATE_NO_WINDOW
+                                  | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options).returncode
+        except PermissionError:  # The job of the caller does not let its programs outlive it.
+            if not by_hand:
+                return TIED
+            return subprocess.run(argv, creationflags=subprocess.CREATE_NO_WINDOW, **options).returncode
     except subprocess.TimeoutExpired:
         return FAILED
 
