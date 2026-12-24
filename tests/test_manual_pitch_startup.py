@@ -34,7 +34,7 @@ class ManualStartupRegistryTests(unittest.TestCase):
             original.write_bytes(legacy)
             before = (original.read_bytes(), original.stat().st_mtime_ns)
             result = subprocess.run(
-                ['bash', '-eu', '-c', commands], capture_output=True, timeout=5,
+                ['bash', '-eu', '-c', commands], stdin=subprocess.DEVNULL, capture_output=True, timeout=5,
                 env={'PATH': os.defpath, 'src': str(src), 'root': str(root)},
             )
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, b'', b''))
