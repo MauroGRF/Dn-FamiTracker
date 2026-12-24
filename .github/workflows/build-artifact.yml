@@ -118,14 +118,16 @@ jobs:
     - name: Build package
       shell: bash
       run: |
-        7z x -oapp tracker/*.7z
-        python tools/build_windows_package.py --app app --commit "$GITHUB_SHA" --out "package/Dn-FamiTracker agents"
+        7z x -ounpacked tracker/*.7z
+        python tools/build_windows_package.py --app unpacked --commit "$GITHUB_SHA" --out "package/Dn-FamiTracker agents"
     - name: Private key and setup checks with the packaged Python
+      timeout-minutes: 5
       shell: bash
       run: |
         "package/Dn-FamiTracker agents/python/python.exe" tests/test_dnft_windows.py -v
         "package/Dn-FamiTracker agents/python/python.exe" tests/test_dnft_setup.py -v
     - name: End-to-end check with the real tracker
+      timeout-minutes: 5
       shell: bash
       run: '"package/Dn-FamiTracker agents/python/python.exe" tests/windows_package_smoke.py "package/Dn-FamiTracker agents"'
     - uses: actions/upload-artifact@v4

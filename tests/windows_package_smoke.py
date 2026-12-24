@@ -106,7 +106,7 @@ async def check(package, config):
 
     async def tied(client):
         reply = await call(client, 'dnft_open')
-        expect('an agent that would close the tracker cannot open it', 'unsaved work' in str(reply), reply)
+        expect('an agent that would close the tracker cannot open it', 'could lose unsaved work' in str(reply), reply)
         expect('nothing was opened', not running())
 
     async def opening(client):

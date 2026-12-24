@@ -1,5 +1,6 @@
 """Windows-only checks of the private key folder and of opening the tracker."""
 import concurrent.futures
+import ctypes
 import os
 from pathlib import Path
 import subprocess
@@ -10,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 EVERYONE = '*S-1-1-0'
+WINE = os.name == 'nt' and hasattr(ctypes.WinDLL('ntdll'), 'wine_get_version')
 
 if os.name == 'nt':
     import dnft_bridge_config as config
@@ -27,6 +29,11 @@ class PrivateKeyTests(unittest.TestCase):
 
     def grant(self, path):
         subprocess.run(['icacls', str(path), '/grant', f'{EVERYONE}:R'], check=True, capture_output=True)
+        if WINE:  # Its icacls does nothing; it reports these permissions as access for everyone.
+            unix = subprocess.run(['winepath', '-u', str(path)], capture_output=True, text=True).stdout.strip()
+            subprocess.run(['cmd', '/c', 'start', '/wait', '/unix', '/usr/bin/chmod', 'o+rx', unix])
+            if 'S-1-1-0' not in private.access(path)[1]:
+                self.skipTest('Wine did not share the file')
 
     def rejected(self):
         with self.assertRaises(config.ConfigError) as caught:
@@ -49,10 +56,11 @@ class PrivateKeyTests(unittest.TestCase):
         self.assertFalse(self.path.parent.exists())
 
     def test_rejects_a_file_or_folder_others_can_open(self):
-        for shared in (self.path, self.path.parent):
-            with self.subTest(shared=shared.name):
+        for name in ('file', 'folder'):
+            with self.subTest(shared=name):
+                self.path = self.path.parents[1] / name / 'bridge.json'
                 config.load_config(self.path, create=True)
-                self.grant(shared)
+                self.grant(self.path if name == 'file' else self.path.parent)
                 self.rejected()
 
     def test_rejects_an_existing_shared_folder_without_writing_the_key(self):
@@ -101,6 +109,27 @@ class OpenTests(unittest.TestCase):
         self.assertNotIn('DNFT_BRIDGE_ALLOW_WRITE', reading)
         self.assertEqual(reading['DNFT_BRIDGE_TOKEN'], key['token'])
         self.assertEqual(editing['DNFT_BRIDGE_ALLOW_WRITE'], '1')
+
+    @unittest.skipIf(WINE, 'Wine does not report the limits of a job')
+    def test_refuses_inside_nested_jobs_that_would_close_the_tracker(self):
+        # The inner job lets programs leave; the outer one does not and ends them.
+        code = '''if True:
+            import os, sys, win32api, win32job
+            sys.path.insert(0, sys.argv[1])
+            import dnft_windows
+            jobs = []
+            for flags in (0x2000, 0x2000 | 0x800):
+                job = win32job.CreateJobObject(None, '')
+                info = win32job.QueryInformationJobObject(job, 9)
+                info['BasicLimitInformation']['LimitFlags'] = flags
+                win32job.SetInformationJobObject(job, 9, info)
+                win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
+                jobs.append(job)
+            print(dnft_windows._run_starter(None, False, dict(os.environ)) == dnft_windows.TIED, flush=True)
+        '''
+        done = subprocess.run([sys.executable, '-c', code, str(Path(windows.__file__).parent)],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout, 'True\n', done.stderr)
 
     def test_missing_tracker_is_reported(self):
         with mock.patch.object(windows, 'EXE', Path('absent.exe')), self.assertRaises(FileNotFoundError):

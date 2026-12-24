@@ -87,9 +87,11 @@ def report(agent, copies, problem=None, detail=''):
 
 def connect(agent):
     copies = backup(agent)
-    if agent.connected() and agent.remove:
-        run(agent, agent.remove)  # Some agents refuse to replace an entry, such as one from an older folder.
     ok, detail = run(agent, agent.add + server_command())
+    if not ok and agent.connected() and agent.remove:
+        # Some agents refuse to replace an entry, such as one from an older folder.
+        if run(agent, agent.remove)[0]:
+            ok, detail = run(agent, agent.add + server_command())
     if not (ok and agent.connected()):
         return report(agent, copies, 'could not be connected', detail)
     return report(agent, copies)
@@ -117,11 +119,20 @@ def remove_from_json(agent):
             del servers[NAME]
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
+        path = path.resolve()  # Keep a link in place and change the file it points to.
         temporary = path.with_name(path.name + '.tmp')
         temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', 'utf-8')
         shutil.copymode(path, temporary)
         os.replace(temporary, path)
     return ''
+
+
+def attempt(action, agent):
+    """One agent's unreadable settings must not stop the others."""
+    try:
+        return action(agent)
+    except OSError as error:
+        return report(agent, [], 'its settings could not be copied or changed', str(error))
 
 
 def confirmed(question):
@@ -178,7 +189,7 @@ def main():
         print('Not installed:', ', '.join(sorted(absent)), file=sys.stderr)
         return 1
     chosen = choose(found, arguments)
-    results = [(disconnect if arguments.remove else connect)(agent) for agent in chosen]
+    results = [attempt(disconnect if arguments.remove else connect, agent) for agent in chosen]
     if arguments.remove:
         print(f'The connection key stays in {DEFAULT_CONFIG.parent}; delete that folder if you no longer need it.')
     else:

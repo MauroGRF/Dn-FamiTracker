@@ -131,6 +131,42 @@ class SetupTests(unittest.TestCase):
                              {'keep': 'ñ', 'mcp': {'other': ['y']}})
             self.assertEqual(len(self.copies(name)), 1)
 
+    def test_remove_keeps_a_linked_settings_file_linked(self):
+        self.install('opencode')
+        path, target = self.home / SETTINGS['opencode'], self.home / 'dotfiles.json'
+        path.parent.mkdir(parents=True)
+        target.write_text(json.dumps({'mcp': {'dn-famitracker': ['x']}}))
+        try:
+            path.symlink_to(target)
+        except OSError:
+            self.skipTest('Windows needs a permission to create links')
+        self.assertEqual(self.run_setup('--remove', '--yes').returncode, 0)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(json.loads(target.read_text()), {'mcp': {}})
+
+    def test_failed_reconnection_keeps_the_working_entry(self):
+        self.install('codex', broken=True)
+        path = self.home / SETTINGS['codex']
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({'mcp': {'dn-famitracker': ['old']}}))
+        self.assertEqual(self.run_setup('--yes').returncode, 1)
+        self.assertEqual(self.servers('codex'), {'dn-famitracker': ['old']})
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX permissions')
+    def test_settings_that_cannot_be_copied_do_not_stop_the_others(self):
+        self.install('claude')
+        self.install('codex')
+        folder = self.home / '.codex'
+        folder.mkdir()
+        (folder / 'config.toml').write_text('{}')
+        folder.chmod(0o500)
+        self.addCleanup(folder.chmod, 0o700)
+        self.install('opencode')
+        done = self.run_setup('--yes')
+        self.assertEqual((done.returncode, done.stderr), (1, ''))
+        self.assertIn('Codex: its settings could not be copied', done.stdout)
+        self.assertIn('OpenCode: done', done.stdout)
+
     def test_remove_leaves_commented_settings_for_the_person(self):
         self.install('opencode')
         path = self.home / '.config/opencode/opencode.jsonc'

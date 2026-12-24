@@ -5,6 +5,8 @@ same function, always without the editing permission.
 """
 import argparse
 import contextlib
+import ctypes
+from ctypes import wintypes
 import msvcrt
 import os
 from pathlib import Path
@@ -47,9 +49,9 @@ def _process_running():
     tasklist = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/tasklist.exe'
     try:
         found = subprocess.run([str(tasklist), '/FI', f'IMAGENAME eq {EXE.name}', '/FO', 'CSV', '/NH'],
-                               stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+                               stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True,
                                creationflags=subprocess.CREATE_NO_WINDOW)
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.SubprocessError):
         raise RuntimeError('could not check whether the tracker is already open') from None
     return EXE.name.lower().encode() in found.stdout.lower()
 
@@ -76,35 +78,58 @@ def open_tracker(config, module=None, *, allow_write=False, by_hand=False):
         # A second instance could hand its module to the open editor, so never start one.
         if _process_running() or _port_in_use(config['port']):
             return False
-        # A short-lived process in between: closing the agent must not close the tracker.
-        code = subprocess.run([sys.executable, str(Path(__file__).resolve()),
-                               '--spawn-by-hand' if by_hand else '--spawn', *([str(module)] if module else [])],
-                              env=tracker_environment(config, allow_write=allow_write), stdin=subprocess.DEVNULL,
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                              creationflags=subprocess.CREATE_NO_WINDOW).returncode
+        code = _run_starter(module, by_hand, tracker_environment(config, allow_write=allow_write))
     if code == CLOSED:
         raise RuntimeError('the tracker closed at once')
     if code == TIED:
-        raise RuntimeError('this agent closes every program it starts, which could lose unsaved work; '
+        raise RuntimeError('the tracker would close together with this agent and could lose unsaved work; '
                            'ask the user to open start-tracker.bat')
     if code:
         raise RuntimeError('Windows could not start the tracker; ask the user to open start-tracker.bat')
     return True
 
 
-def _start(module, flags=0):
-    return subprocess.Popen([str(EXE), *module], cwd=EXE.parent, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | flags)
+def _run_starter(module, by_hand, env):
+    """Start the tracker from a short-lived process, so closing the agent does not close it."""
+    argv = [sys.executable, str(Path(__file__).resolve()), '--spawn-by-hand' if by_hand else '--spawn',
+            *([str(module)] if module else [])]
+    options = dict(env=env, timeout=30, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        return subprocess.run(argv, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_BREAKAWAY_FROM_JOB,
+                              **options).returncode
+    except PermissionError:  # The job of the caller does not let its programs outlive it.
+        if not by_hand:
+            return TIED
+        return subprocess.run(argv, creationflags=subprocess.CREATE_NO_WINDOW, **options).returncode
+    except subprocess.TimeoutExpired:
+        return FAILED
+
+
+def _tied():
+    """Whether this process still belongs to a job that ends its programs: jobs can be nested."""
+    kernel = ctypes.WinDLL('kernel32')
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+    kernel.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                                 ctypes.c_void_p]
+    inside = wintypes.BOOL()
+    if not kernel.IsProcessInJob(kernel.GetCurrentProcess(), None, ctypes.byref(inside)):
+        return True
+    if not inside:
+        return False
+    limits = ctypes.create_string_buffer(144)  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION on 64-bit Windows.
+    if not kernel.QueryInformationJobObject(None, 9, limits, len(limits), None):
+        return True
+    return bool(ctypes.c_uint32.from_buffer(limits, 16).value & 0x2000)  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 
 
 def _spawn(module, by_hand):
+    if not by_hand and _tied():
+        return TIED
     try:
-        try:
-            child = _start(module, subprocess.CREATE_BREAKAWAY_FROM_JOB)
-        except PermissionError:  # The job of the caller does not let its programs outlive it.
-            if not by_hand:
-                return TIED
-            child = _start(module)
+        child = subprocess.Popen([str(EXE), *module], cwd=EXE.parent, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
     except OSError:
         return FAILED
     try:
@@ -126,7 +151,9 @@ def main():
         print(f'Dn-FamiTracker was not opened: {error}', file=sys.stderr)
         return 1
     if not opened:
-        print('Dn-FamiTracker is already open. Close it first and try again.', file=sys.stderr)
+        print('Dn-FamiTracker is already open. Close it first and try again.\n'
+              f'If it is not open, another program is using its port: delete {DATA} and run setup.bat.',
+              file=sys.stderr)
         return 1
     print('Opening Dn-FamiTracker.', 'Agents can edit the song.' if args.allow_write else 'Agents can only read.')
     return 0
